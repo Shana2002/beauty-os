@@ -36,23 +36,23 @@ Use one Expo app with a tablet sidebar and a two-column checkout, plus phone tab
 | 7 · Owner overview and reports | — | — | [79](Flash-Salon-UI.pdf#page=79), [86–87](Flash-Salon-UI.pdf#page=86) |
 
 <a id="phase-1"></a>
-## Phase 1 · Project setup and staff access
+## Phase 1 · Project setup and staff access · Complete
 
-- [ ] Set up TypeScript in `apps/staff` (Expo), `apps/admin` (React and Vite) and `packages/shared` (Zod schemas, generated database types and LKR formatting). Add `supabase/migrations`, `supabase/functions` and `tests/`. Separate development, staging and production.
-- [ ] Build navigation, sign-in, admin MFA, inactivity lock, account switching with reauthentication and logout that clears private data. Disable public signup. Use a protected Edge Function for invitations.
-- [ ] Let admins manage employees, roles and active status. Allow scheduled employees without a login. Preserve historical records when revoking sessions and deactivating access.
-- [ ] Apply row-level security and private file policies. Check active role on sensitive operations, restrict function grants and deny direct financial writes. Keep privileged keys out of both clients.
-- [ ] Establish a pattern for every write. PostgreSQL validates permissions and totals, locks affected rows and commits related changes together. Log actor, action, record and time without sensitive data. Store integer cents, UTC timestamps and a request key with input hash and result.
+- [x] Set up TypeScript in `apps/staff` (Expo), `apps/admin` (React and Vite) and `packages/shared` (Zod schemas, generated database types and LKR formatting). Add `supabase/migrations`, `supabase/functions` and `tests/`. Separate development, staging and production.
+- [x] Build navigation, sign-in, admin MFA, inactivity lock, account switching with reauthentication and logout that clears private data. Disable public signup. Use a protected Edge Function for invitations.
+- [x] Let admins manage employees, roles and active status. Allow scheduled employees without a login. Preserve historical records when revoking sessions and deactivating access.
+- [x] Apply row-level security and private file policies. Check active role on sensitive operations, restrict function grants and deny direct financial writes. Keep privileged keys out of both clients.
+- [x] Establish a pattern for every write. PostgreSQL validates permissions and totals, locks affected rows and commits related changes together. Log actor, action, record and time without sensitive data. Store integer cents, UTC timestamps and a request key with input hash and result.
 
 **Pass when** an invited user can sign in, a staff token fails direct attempts to change roles or read owner reports, and a deactivated account loses access even with an existing session. Replaying an identical request returns its result. Changing the input under that key fails.
 
 <a id="phase-2"></a>
-## Phase 2 · Catalog, opening stock and drawer
+## Phase 2 · Catalog, opening stock and drawer · Complete
 
-- [ ] Let admins create, edit and retire services and products by unique code. Require service duration. Track product receipts, opening counts and adjustments as stock movements.
-- [ ] Import inactive items by code. Review prices, durations and counted units before activation. Start development with Wash & blow-dry and FLASH Hair Oil at LKR 1,800 each.
-- [ ] Create drawer, bank and cash-in-transit accounts. Record the opening float once, compare it with the last accepted close and require a note for differences. Add an opening screen to the Cash area.
-- [ ] Build walk-in drafts with search, quick picks, service provider, product quantity, availability and totals. Support editing and clearing the draft. Disable payment for an empty bill.
+- [x] Let admins create, edit and retire services and products by unique code. Require service duration. Track product receipts, opening counts and adjustments as stock movements.
+- [x] Import inactive items by code. Review prices, durations and counted units before activation. Start development with Wash & blow-dry and FLASH Hair Oil at LKR 1,800 each.
+- [x] Create drawer, bank and cash-in-transit accounts. Record the opening float once, compare it with the last accepted close and require a note for differences. Add an opening screen to the Cash area.
+- [x] Build walk-in drafts with search, quick picks, service provider, product quantity, availability and totals. Support editing and clearing the draft. Disable payment for an empty bill.
 
 **Pass when** two devices cannot open a second session for the same drawer. Repeating setup leaves stock unchanged. Both layouts show LKR 3,600 for the two items, with no stock or money movement from editing the cart.
 
