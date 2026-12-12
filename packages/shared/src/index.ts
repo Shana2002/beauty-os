@@ -1,0 +1,103 @@
+import { z } from 'zod'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from './database.ts'
+
+export type { Database }
+export type Client = SupabaseClient<Database>
+export const businessTimeZone = 'Asia/Colombo'
+export const idleMs = 5 * 60 * 1000
+export function formatLkr(cents: number) {
+  if (!Number.isSafeInteger(cents)) throw new TypeError('Expected integer cents')
+  return (
+    'LKR ' +
+    (cents / 100).toLocaleString('en-US', {
+      minimumFractionDigits: cents % 100 ? 2 : 0,
+      maximumFractionDigits: 2,
+    })
+  )
+}
+export const credentials = z.object({
+  email: z.email().trim().toLowerCase(),
+  password: z.string().min(1),
+})
+const shift = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+const details = z.object({
+  name: z.string().trim().min(1).max(100),
+  job: z.string().trim().min(1).max(80),
+  start: shift,
+  end: shift,
+})
+export const profile = details
+  .extend({
+    id: z.uuid().optional(),
+    revision: z.int().optional(),
+    active: z.boolean(),
+    email: z.email().max(254).toLowerCase().nullable(),
+    role: z.enum(['admin', 'staff', 'none']),
+  })
+  .refine((p) => p.start < p.end, 'End time must be after start time.')
+  .refine(
+    (p) => (p.role === 'none') === (p.email === null),
+    'Enter an email address for this account.',
+  )
+export type Profile = z.infer<typeof profile>
+export const team = z.array(
+  details.extend({
+    id: z.uuid(),
+    revision: z.int(),
+    active: z.boolean(),
+    linked: z.boolean(),
+    role: z.enum(['admin', 'staff', 'none']),
+    email: z.string().nullable(),
+  }),
+)
+export type Employee = z.infer<typeof team>[number]
+export const summary = z.object({ active: z.int(), accounts: z.int(), pending: z.int() })
+const member = details.extend({ id: z.uuid(), role: z.enum(['staff', 'admin']) })
+export type Member = z.infer<typeof member>
+const access = z.union([member, z.object({ role: z.literal('mfa') })])
+
+export function connect(url: string, key: string, environment: string, invite = false) {
+  if (
+    !['development', 'staging', 'production'].includes(environment) ||
+    !url ||
+    !key ||
+    (!/^https:\/\//.test(url) && !(environment === 'development' && /^http:\/\//.test(url))) ||
+    !key.startsWith('sb_publishable_')
+  )
+    throw new Error('Check the environment, project URL and publishable key.')
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, detectSessionInUrl: invite, autoRefreshToken: true },
+  })
+}
+export async function readAccess(client: Client) {
+  const { data, error } = await client.rpc('my_access')
+  const parsed = access.safeParse(data)
+  if (error || !parsed.success)
+    throw new Error('Access unavailable. Sign in again or contact the owner.')
+  return parsed.data
+}
+export async function signIn(client: Client, email: string, password: string) {
+  const parsed = credentials.safeParse({ email: email.trim(), password })
+  if (!parsed.success) throw new Error('Enter your email and password.')
+  const { error } = await client.auth.signInWithPassword(parsed.data)
+  if (error) throw new Error('Sign-in failed. Check your details and connection.')
+  return readAccess(client)
+}
+export async function endSession(client: Client) {
+  await client.auth.stopAutoRefresh()
+  await client.auth.signOut({ scope: 'local' })
+}
+export function initials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s.charAt(0))
+    .join('')
+    .toUpperCase()
+}
+export function timeLabel(clock: string) {
+  const [h, m] = clock.split(':')
+  return (Number(h) % 12 || 12) + ':' + m + (Number(h) < 12 ? ' AM' : ' PM')
+}

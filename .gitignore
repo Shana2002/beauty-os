@@ -1,0 +1,12 @@
+node_modules/
+.pnpm-store/
+.expo/
+dist/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+.local/
+*.log
+*.tsbuildinfo

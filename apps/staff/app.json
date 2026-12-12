@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Flash Salon Studio",
+    "slug": "flash-salon-staff",
+    "version": "1.0.0",
+    "platforms": ["android"],
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "android": { "package": "lk.flashsalon.staff", "allowBackup": false }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "flash-salon",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "admin": "pnpm --filter @flash/admin dev",
+    "staff": "pnpm --filter @flash/staff start",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/admin && tsc -p apps/staff && tsc -p supabase/functions",
+    "build": "pnpm --filter @flash/admin build",
+    "build:android": "pnpm --filter @flash/staff export:android",
+    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "test:db": "node tests/database.mjs",
+    "db:types": "node tests/database.mjs --types"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "2.120.0",
+    "typescript": "5.9.3",
+    "prettier": "3.10.2"
+  }
+}

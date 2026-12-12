@@ -1,0 +1,23 @@
+{
+  "name": "@flash/admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
+    "@flash/shared": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "0.487.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "vite": "7.3.7"
+  }
+}

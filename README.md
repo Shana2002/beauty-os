@@ -1,0 +1,57 @@
+# Flash Salon Studio
+
+Phase 1 provides an Expo Android staff app, a Vite admin portal and a shared Supabase access layer. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [employee screens](Flash-Salon-UI.pdf#page=98). Overview shows live access counts. Today shows the signed-in employee and their usual hours. Later modules stay disabled until their workflows exist.
+
+## Run locally
+
+Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. From the workspace root run `pnpm install --frozen-lockfile`, then `supabase start`. New local projects apply the migration in `supabase/migrations`. For an existing local stack, apply pending migrations with `supabase migration up --local`.
+
+1. Use `supabase status` to locate Studio, the local email inbox, the API URL and the publishable key. Set the publishable key in `apps/admin/.env` and `apps/staff/.env`. If either file is missing, copy the adjacent `.env.example` to `.env`. Android emulators reach the host at `10.0.2.2`. On a physical device use a reachable development URL.
+2. In Studio create a confirmed Auth user with an email and a password of at least 12 characters. In the SQL editor, replace the sample address in [bootstrap.sql](supabase/bootstrap.sql) and run it once. This links the first owner to that user. Keep the real address out of source control.
+3. Start `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff` in separate terminals. Open `http://localhost:5173` and use the Expo terminal to launch Android.
+4. Sign in as the owner, scan the TOTP setup code with an authenticator and verify. In Employees choose Invite employee. Choose **No login** to keep someone on the roster without an Auth account, or choose **Staff** and enter their email. The initial admin can edit their own name, job and shift.
+5. For local testing use the local inbox to open the invitation. The admin site's `/welcome` page lets the employee set their password. Staff then sign in on Android. Admins sign in on the web and enroll in MFA.
+
+## Environments
+
+Use a different Supabase project for development, staging and production. Both clients for a given environment use the same project. Keep each environment's values in its own build configuration. Only the project URL, environment name and **publishable** key belong in client builds.
+
+| Setting | Development | Staging | Production |
+| --- | --- | --- | --- |
+| `VITE_ENVIRONMENT` and `EXPO_PUBLIC_ENVIRONMENT` | development | staging | production |
+| `VITE_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_URL` | Local API | Staging HTTPS API | Live HTTPS API |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Local key | Staging key | Live key |
+| Edge Function `ADMIN_ORIGIN` | http://localhost:5173 | Staging web origin | Live web origin |
+
+For each hosted project, disable public signup and anonymous sign-in, enable email/password sign-in, confirmations and TOTP enrollment and verification. Set the password minimum to 12. Set the Auth site URL to the admin origin and allow its exact `/welcome` redirect. Configure SMTP. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Set `ADMIN_ORIGIN` without a trailing slash. Only the Edge runtime uses the service role.
+
+Test the migration in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. No real project IDs, user accounts or secrets are bundled here.
+
+## Check the implementation
+
+| Command | Scope |
+| --- | --- |
+| `pnpm typecheck` | Shared code, both clients and the function |
+| `pnpm test` | Validation, LKR, authentication and invitation routing |
+| `pnpm test:db` | Starts a disposable PostgreSQL cluster on loopback, applies the migration and checks permissions, sessions, storage, atomicity and replay behavior |
+| `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
+| `pnpm build` | Admin production build in `apps/admin/dist` |
+| `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |
+
+Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directory. On Windows the default is PostgreSQL 18 under Program Files. Tests use minimal Auth and Storage fixtures and never connect to an existing database.
+
+### Staging acceptance
+
+- Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` until TOTP verification.
+- Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
+- Switch accounts and confirm the previous user's details disappear. Leave each app idle for five minutes and check that it requires a fresh sign-in. Background the staff app and confirm it rechecks access on return.
+- Deactivate the staff profile while signed in. The existing session must lose database and receipt access. Re-enable the employee and require a fresh login. Earlier references must remain intact.
+- Save an employee twice with the same request key and identical input. Confirm one record and one creation event. Repeat with changed input and confirm rejection.
+
+## Access model
+
+Private tables live in `salon`. Client writes go through named functions. PostgreSQL verifies the session ID, active employee and role on every protected operation. The admin check also requires AAL2. The [Edge handler](supabase/functions/invite-employee/index.ts) verifies the bearer token and calls `invite_target` under the caller's identity before the privileged invitation. An Auth trigger links the reserved email to the invited user. The account email stays fixed after reservation.
+
+Employee saves compare revisions and keep an input hash and resulting ID for retries. Role or active-status changes revoke sessions. The receipt bucket accepts new files under the caller's Auth user ID. Active staff can read their own files and verified admins can review them. Clients hold sessions in memory and check access every 30 seconds. An unsuccessful recheck returns to sign-in.
+
+Future financial migrations should keep writes private, calculate totals in integer cents on the server, lock affected rows and record movements, audit events and retry results in the same transaction. Timestamps use `timestamptz` and the salon business timezone is Asia/Colombo.
