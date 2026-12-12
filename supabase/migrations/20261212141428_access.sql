@@ -4,23 +4,21 @@ create role flash_access nologin noinherit;
 grant flash_access to postgres;
 create schema salon authorization flash_access;
 revoke all on schema salon from public, anon, authenticated;
-grant usage on schema auth to flash_access;
-grant execute on function auth.uid(), auth.jwt() to flash_access;
-grant create, usage on schema public to flash_access;
 revoke create on schema public from public, anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke all on tables from anon, authenticated;
 alter default privileges for role postgres revoke execute on functions from public;
 
 -- The only functions needing access to managed Auth tables have no client grants.
-create function salon.live_session() returns boolean
+create function salon.session_user_id(require_mfa boolean) returns uuid
 language sql stable security definer set search_path = '' as $$
-  select exists(select from auth.sessions s where s.user_id = auth.uid()
+  select s.user_id from auth.sessions s where s.user_id = auth.uid()
     and s.id = (auth.jwt()->>'session_id')::uuid
-    and (s.not_after is null or s.not_after > now()))
+    and (s.not_after is null or s.not_after > now())
+    and (not require_mfa or auth.jwt()->>'aal'='aal2')
 $$;
-revoke all on function salon.live_session() from public, anon, authenticated;
-grant execute on function salon.live_session() to flash_access;
+revoke all on function salon.session_user_id(boolean) from public, anon, authenticated;
+grant execute on function salon.session_user_id(boolean) to flash_access;
 
 set local role flash_access;
 alter default privileges revoke execute on functions from public;
@@ -65,21 +63,24 @@ alter table salon.audit_events enable row level security;
 alter table salon.request_keys enable row level security;
 revoke all on all tables in schema salon from public, anon, authenticated;
 
+create index audit_events_actor_idx on salon.audit_events(actor);
+create index request_keys_result_idx on salon.request_keys(result);
+
 create function salon.actor(admin_only boolean) returns uuid
 language sql stable security definer set search_path = '' as $$
   select e.id from salon.employees e join salon.staff_accounts a on e.id=a.employee_id
-  where a.user_id=auth.uid() and e.active and salon.live_session()
+  where a.user_id=salon.session_user_id(false) and e.active
+    and (a.role='staff' or a.user_id=salon.session_user_id(true))
     and (a.role='admin' or not admin_only)
-    and (a.role='staff' or auth.jwt()->>'aal'='aal2')
 $$;
 
-create function public.my_access() returns jsonb
+create function salon.my_access() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select case when salon.actor(false) is null then jsonb_build_object('role','mfa')
     else jsonb_build_object('id',e.id,'name',e.name,'job',e.job,'role',a.role,
       'start',to_char(e.shift_start,'HH24:MI'),'end',to_char(e.shift_end,'HH24:MI')) end
   from salon.staff_accounts a join salon.employees e on a.employee_id=e.id
-  where a.user_id=auth.uid() and e.active and salon.live_session()
+  where a.user_id=salon.session_user_id(false) and e.active
 $$;
 
 create function salon.require_admin() returns uuid
@@ -90,7 +91,7 @@ begin
   return actor_id;
 end $$;
 
-create function public.owner_summary() returns jsonb
+create function salon.owner_summary() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform salon.require_admin();
@@ -100,7 +101,7 @@ begin
     from salon.employees e left join salon.staff_accounts a on e.id=a.employee_id);
 end $$;
 
-create function public.list_employees() returns jsonb
+create function salon.list_employees() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform salon.require_admin();
@@ -112,7 +113,7 @@ begin
     from salon.employees e left join salon.staff_accounts a on e.id=a.employee_id);
 end $$;
 
-create function public.save_employee(request_key uuid, profile jsonb) returns uuid
+create function salon.save_employee(request_key uuid, profile jsonb) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
   caller uuid;
@@ -172,7 +173,7 @@ begin
 end $$;
 
 -- Only use the reserved address, never a client-supplied role or Auth user ID.
-create function public.invite_target(employee uuid) returns text
+create function salon.invite_target(employee uuid) returns text
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform salon.require_admin();
@@ -184,6 +185,14 @@ create function salon.link_invitation() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare target uuid;
 begin
+  -- Auth may insert the user first, then set invited_at in the same transaction.
+  -- Only email addresses reserved by the owner can enter this project.
+  if tg_op='INSERT' and not exists (
+    select from salon.staff_accounts a join salon.employees e on e.id=a.employee_id
+    where a.email=lower(new.email) and e.active and a.user_id is null
+  ) then
+    raise insufficient_privilege using message='A studio invitation is required';
+  end if;
   if new.invited_at is not null then
     update salon.staff_accounts set user_id=new.id
       where email=lower(new.email) and user_id is null returning employee_id into target;
@@ -194,19 +203,48 @@ begin
   return new;
 end $$;
 
-grant execute on function public.my_access(), public.owner_summary(), public.list_employees(),
-  public.save_employee(uuid,jsonb), public.invite_target(uuid) to authenticated;
+grant usage on schema salon to authenticated;
+grant execute on function salon.my_access(), salon.owner_summary(), salon.list_employees(),
+  salon.save_employee(uuid,jsonb), salon.invite_target(uuid) to authenticated;
 grant execute on function salon.actor(boolean) to authenticated;
 reset role;
 alter table salon.staff_accounts add foreign key(user_id) references auth.users(id) on delete restrict;
+-- Keep elevated implementations outside the exposed schema. Public wrappers
+-- run as the caller and preserve the API consumed by the two clients.
+create function public.my_access() returns jsonb
+language sql stable security invoker set search_path = '' as $$ select salon.my_access() $$;
+create function public.owner_summary() returns jsonb
+language sql stable security invoker set search_path = '' as $$ select salon.owner_summary() $$;
+create function public.list_employees() returns jsonb
+language sql stable security invoker set search_path = '' as $$ select salon.list_employees() $$;
+create function public.save_employee(request_key uuid, profile jsonb) returns uuid
+language sql security invoker set search_path = '' as $$ select salon.save_employee($1,$2) $$;
+create function public.invite_target(employee uuid) returns text
+language sql stable security invoker set search_path = '' as $$ select salon.invite_target($1) $$;
 revoke all on function public.my_access(), public.owner_summary(), public.list_employees(),
   public.save_employee(uuid,jsonb), public.invite_target(uuid) from public, anon;
-revoke create on schema public from flash_access;
+grant execute on function public.my_access(), public.owner_summary(), public.list_employees(),
+  public.save_employee(uuid,jsonb), public.invite_target(uuid) to authenticated;
 create trigger flash_link_invitation after insert or update of invited_at on auth.users
   for each row execute function salon.link_invitation();
 
+-- A public signup for a reserved address must not pre-empt the real invitation.
+-- At commit, Auth must have marked it invited or confirmed by an administrator.
+create function salon.check_registration() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select from auth.users u where u.id=new.id and u.invited_at is null
+    and u.email_confirmed_at is null) then
+    raise insufficient_privilege using message='A studio invitation is required';
+  end if;
+  return null;
+end $$;
+revoke all on function salon.check_registration() from public, anon, authenticated;
+create constraint trigger flash_check_registration after insert on auth.users
+  deferrable initially deferred for each row execute function salon.check_registration();
+
 -- Invalidate sessions on either access transition, including reactivation. Old JWTs
--- cannot regain access because live_session also checks the exact session ID.
+-- cannot regain access because session_user_id also checks the exact session ID.
 create function salon.revoke_sessions() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -225,10 +263,10 @@ create trigger flash_role_change after update of role on salon.staff_accounts
 
 insert into storage.buckets(id,name,public) values ('receipts','receipts',false);
 create policy receipt_read on storage.objects for select to authenticated using (
-  bucket_id='receipts' and (salon.actor(true) is not null or
-    (salon.actor(false) is not null and split_part(name,'/',1)=auth.uid()::text))
+  bucket_id='receipts' and ((select salon.actor(true)) is not null or
+    ((select salon.actor(false)) is not null and split_part(name,'/',1)=(select auth.uid())::text))
 );
 create policy receipt_insert on storage.objects for insert to authenticated with check (
-  bucket_id='receipts' and salon.actor(false) is not null and split_part(name,'/',1)=auth.uid()::text
+  bucket_id='receipts' and (select salon.actor(false)) is not null and split_part(name,'/',1)=(select auth.uid())::text
 );
 commit;

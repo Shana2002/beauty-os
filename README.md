@@ -7,9 +7,9 @@ Phase 1 provides an Expo Android staff app, a Vite admin portal and a shared Sup
 Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. From the workspace root run `pnpm install --frozen-lockfile`, then `supabase start`. New local projects apply the migration in `supabase/migrations`. For an existing local stack, apply pending migrations with `supabase migration up --local`.
 
 1. Use `supabase status` to locate Studio, the local email inbox, the API URL and the publishable key. Set the publishable key in `apps/admin/.env` and `apps/staff/.env`. If either file is missing, copy the adjacent `.env.example` to `.env`. Android emulators reach the host at `10.0.2.2`. On a physical device use a reachable development URL.
-2. In Studio create a confirmed Auth user with an email and a password of at least 12 characters. In the SQL editor, replace the sample address in [bootstrap.sql](supabase/bootstrap.sql) and run it once. This links the first owner to that user. Keep the real address out of source control.
+2. In the Studio SQL editor, replace the sample address in [bootstrap.sql](supabase/bootstrap.sql) and run it once. This reserves the first owner profile. Keep the real address out of source control. Skip this step if the project already has an owner.
 3. Start `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff` in separate terminals. Open `http://localhost:5173` and use the Expo terminal to launch Android.
-4. Sign in as the owner, scan the TOTP setup code with an authenticator and verify. In Employees choose Invite employee. Choose **No login** to keep someone on the roster without an Auth account, or choose **Staff** and enter their email. The initial admin can edit their own name, job and shift.
+4. In Studio, open **Authentication → Users → Invite user** and invite the reserved address. Open the invitation in the local inbox on the same computer as the admin app. Set a password of at least 12 characters, sign in as the owner, scan the TOTP setup code with an authenticator and verify. In Employees choose Invite employee. Choose **No login** to keep someone on the roster without an Auth account, or choose **Staff** and enter their email.
 5. For local testing use the local inbox to open the invitation. The admin site's `/welcome` page lets the employee set their password. Staff then sign in on Android. Admins sign in on the web and enroll in MFA.
 
 ## Environments
@@ -25,7 +25,13 @@ Use a different Supabase project for development, staging and production. Both c
 
 For each hosted project, disable public signup and anonymous sign-in, enable email/password sign-in, confirmations and TOTP enrollment and verification. Set the password minimum to 12. Set the Auth site URL to the admin origin and allow its exact `/welcome` redirect. Configure SMTP. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Set `ADMIN_ORIGIN` without a trailing slash. Only the Edge runtime uses the service role.
 
-Test the migration in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. No real project IDs, user accounts or secrets are bundled here.
+Test the migrations in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. The two invitation transport migrations record a temporary setup step on the initial hosted project. Fresh projects skip it before an owner exists. Neither migration sends mail.
+
+### Hosted Auth settings
+
+- In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**. The local config does not control this hosted setting. The database separately rejects Auth users without a matching active reservation and rejects unconfirmed, uninvited registrations at commit.
+- In the email provider settings, enable leaked-password protection if the project plan supports it. In **URL Configuration**, set the site URL to the actual admin origin and allow its `/welcome` URL. For a development browser on the same computer use `http://localhost:5173` and `http://localhost:5173/welcome`. Remote recipients need a reachable HTTPS admin site.
+- The five public API functions execute as the caller. Only private implementations elevate privileges. The four private tables intentionally have no client policies. Direct access is denied and all app access goes through the checked functions.
 
 ## Check the implementation
 

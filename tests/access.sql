@@ -1,7 +1,23 @@
-insert into auth.users(id,email,email_confirmed_at)
- values ('00000000-0000-4000-8000-000000000001','replace-with-owner@example.invalid',now());
 \ir ../supabase/bootstrap.sql
-insert into auth.sessions values ('20000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',null);
+do $$ begin
+  begin
+    insert into auth.users(id,email) values(gen_random_uuid(),'outsider@example.test');
+    raise exception 'public signup accepted';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into auth.users(id,email) values(gen_random_uuid(),'replace-with-owner@example.invalid');
+    set constraints all immediate;
+    raise exception 'public signup claimed a reserved address';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+begin;
+insert into auth.users(id,email)
+ values ('00000000-0000-4000-8000-000000000001','replace-with-owner@example.invalid');
+update auth.users set invited_at=now() where id='00000000-0000-4000-8000-000000000001';
+commit;
+insert into auth.sessions(id,user_id,not_after) values ('20000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',null);
 
 set role anon;
 do $$ begin
@@ -33,8 +49,8 @@ begin
 end $$;
 
 reset role;
-insert into auth.users values ('00000000-0000-4000-8000-000000000002','anu@example.test',now());
-insert into auth.sessions values ('20000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002',null);
+insert into auth.users(id,email,invited_at) values ('00000000-0000-4000-8000-000000000002','anu@example.test',now());
+insert into auth.sessions(id,user_id,not_after) values ('20000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002',null);
 set role authenticated;
 set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000002","aal":"aal1"}';
 do $$ begin
@@ -43,8 +59,8 @@ do $$ begin
  begin perform public.invite_target(gen_random_uuid()); raise exception 'staff invited'; exception when insufficient_privilege then null; end;
  begin perform public.save_employee(gen_random_uuid(),'{"role":"admin"}'); raise exception 'staff elevated'; exception when insufficient_privilege then null; end;
  begin update salon.staff_accounts set role='admin'; raise exception 'direct write'; exception when insufficient_privilege then null; end;
- insert into storage.objects values ('receipts',auth.uid()::text||'/file');
- begin insert into storage.objects values ('receipts','another/file'); raise exception 'wrong folder'; exception when insufficient_privilege then null; end;
+ insert into storage.objects(bucket_id,name) values ('receipts',auth.uid()::text||'/file');
+ begin insert into storage.objects(bucket_id,name) values ('receipts','another/file'); raise exception 'wrong folder'; exception when insufficient_privilege then null; end;
 end $$;
 set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
 do $$
@@ -77,7 +93,7 @@ end $$;
 set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000002","aal":"aal1"}';
 do $$ begin assert public.my_access() is null; end $$;
 reset role;
-insert into auth.sessions values ('20000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000002',null);
+insert into auth.sessions(id,user_id,not_after) values ('20000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000002',null);
 set role authenticated;
 set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
 do $$ begin

@@ -58,7 +58,12 @@ async function challenge(client: Client): Promise<Challenge> {
 }
 
 function Portal({ reset }: { reset: (notice: string) => void }) {
-  const [welcome] = useState(() => location.pathname === '/welcome')
+  // Auth can redirect to the configured site root if /welcome isn't allowlisted.
+  const [welcome] = useState(
+    () =>
+      location.pathname === '/welcome' ||
+      new URLSearchParams(location.hash.slice(1)).get('type') === 'invite',
+  )
   const [client] = useState(() => {
     try {
       return makeClient(welcome)
@@ -116,9 +121,13 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
     try {
       if (welcome) {
         if (value('password') !== value('repeat')) return setError('Passwords must match.')
-        const { data } = await client.auth.getSession()
-        if (!data.session || (await client.auth.updateUser({ password: value('password') })).error)
-          return setError('Unable to set password. Check the invitation link and password.')
+        const { data, error } = await client.auth.getUser()
+        if (error || !data.user)
+          return setError('This invitation is invalid or expired. Request another invitation.')
+        if ((await client.auth.updateUser({ password: value('password') })).error)
+          return setError(
+            'Unable to save this password. Try a different password or check your connection.',
+          )
         return logout(
           'Password saved. Staff can now sign in on Android. Administrators can sign in here.',
         )
