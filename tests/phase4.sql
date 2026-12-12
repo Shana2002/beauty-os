@@ -1,0 +1,118 @@
+set role authenticated;
+set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';
+do $$
+declare
+  staff text:=current_setting('request.jwt.claims');
+  admin text:='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
+  d text:=public.checkout_settings()->>'today';
+  profile jsonb:='{"name":"Maya","mobile":"077 123 4567","birthday":"2000-02-29","marketing":false}';
+  k uuid:=gen_random_uuid();
+  client_id uuid;
+  person uuid:=(public.my_access()->>'id')::uuid;
+  other_person uuid;
+  wash jsonb:=public.catalog_snapshot()->'items'->1;
+  oil jsonb:=public.catalog_snapshot()->'items'->0;
+  cut uuid;
+  slot jsonb;
+  booking jsonb;
+  block jsonb;
+  first_id uuid;
+  second_id uuid;
+  block_id uuid;
+  r jsonb;
+  draft uuid;
+  charge jsonb;
+  line jsonb;
+  sale jsonb;
+  expected bigint;
+begin
+  begin perform salon.post_cash(k,'{}');assert false;exception when insufficient_privilege then null; end;
+  begin perform public.find_customers('','birthdays');assert false;exception when insufficient_privilege then null;end;
+  begin perform public.set_availability(k,'{}');assert false;exception when insufficient_privilege then null;end;
+  begin update public.calendar_revision set revision=0;assert false;exception when insufficient_privilege then null;end;
+  begin perform from salon.customers;assert false;exception when insufficient_privilege then null;end;
+  begin perform public.save_customer(k,profile||'{"nic":"disallowed"}');assert false;exception when invalid_parameter_value then null;end;
+  client_id:=public.save_customer(k,profile);
+  assert public.save_customer(k,profile)=client_id;
+  assert public.find_customers('0771234567','search')->0->>'mobile'='+94771234567';
+  assert public.find_customers('maya','search')->0->>'birthday'='2000-02-29';
+  begin perform public.save_customer(gen_random_uuid(),profile);assert false;exception when raise_exception then assert sqlerrm like 'A profile%';end;
+  perform public.save_customer(gen_random_uuid(),profile||'{"name":"Nila","allow_shared":true,"birthday":null}');
+  assert jsonb_array_length(public.find_customers('+94771234567','search'))=2;
+  perform set_config('request.jwt.claims',admin,true);
+  other_person:=(public.my_access()->>'id')::uuid;
+  assert jsonb_array_length(public.find_customers('','duplicates'))=2;
+  assert jsonb_array_length(public.find_customers('','birthdays'))=1;
+  perform public.save_customer(gen_random_uuid(),profile||jsonb_build_object('id',client_id,'revision',1,'birthday',null,'allow_shared',true));
+  assert public.find_customers('','birthdays')='[]';
+  perform public.record_stock(gen_random_uuid(),jsonb_build_object('item_id',oil->'id','kind','receipt','units',2));
+  cut:=public.save_catalog_item(gen_random_uuid(),(wash-'id')||'{"code":"LAYER","name":"Layer cut","duration_min":45,"active":true}');
+  block:=jsonb_build_object('day',d,'start','12:00','end','13:00','employee_id',person,'kind','leave');
+  block_id:=public.set_availability(gen_random_uuid(),block);
+  assert public.day_schedule(d)->'blocks'->0->>'kind'='leave';
+  perform set_config('request.jwt.claims',staff,true);
+  slot:=jsonb_build_object('item_id',cut,'employee_id',person);
+  booking:=jsonb_build_object('customer_id',client_id,'day',d,'start','10:00','lines',jsonb_build_array(slot));
+  begin perform public.book_visit(gen_random_uuid(),booking||'{"start":"09:30"}');assert false;exception when raise_exception then assert sqlerrm like 'The service%';end;
+  begin perform public.book_visit(gen_random_uuid(),booking||'{"start":"11:45"}');assert false;exception when exclusion_violation then null;end;
+  k:=gen_random_uuid();
+  first_id:=public.book_visit(k,booking);
+  assert public.book_visit(k,booking)=first_id;
+  begin perform public.book_visit(gen_random_uuid(),booking||'{"start":"10:30"}');assert false;exception when exclusion_violation then null;end;
+  second_id:=public.book_visit(gen_random_uuid(),booking||'{"start":"10:45"}');
+  assert jsonb_array_length(public.day_schedule(d)->'visits')=2;
+  perform public.visit_action(gen_random_uuid(),jsonb_build_object('action','cancelled','id',first_id,'revision',1));
+  first_id:=public.book_visit(gen_random_uuid(),booking);
+  perform public.visit_action(gen_random_uuid(),jsonb_build_object('action','no_show','id',second_id,'revision',1));
+  perform set_config('request.jwt.claims',admin,true);
+  begin perform public.set_availability(gen_random_uuid(),block||'{"kind":"shift"}');assert false;exception when raise_exception then assert sqlerrm like 'This shift%';end;
+  perform public.set_availability(gen_random_uuid(),jsonb_build_object('kind','release','id',block_id));
+  perform public.set_availability(gen_random_uuid(),block||'{"kind":"shift","start":"09:00","end":"18:00"}');
+  perform set_config('request.jwt.claims',staff,true);
+  booking:=booking||jsonb_build_object('id',first_id,'revision',1,'start','09:30','lines',
+    jsonb_build_array(slot,jsonb_build_object('item_id',wash->'id','employee_id',other_person)));
+  perform public.book_visit(gen_random_uuid(),booking);
+  assert jsonb_array_length(public.customer_visits(client_id))=3;
+  r:=public.day_schedule(d)->'visits'->0;
+  assert r->>'status'='booked' and jsonb_array_length(r->'lines')=2;
+  begin perform public.visit_action(gen_random_uuid(),r||'{"action":"completed"}');assert false;exception when raise_exception then assert sqlerrm like 'Invalid%';end;
+  perform public.visit_action(gen_random_uuid(),r||'{"action":"checked_in"}');
+  perform public.visit_action(gen_random_uuid(),r||'{"action":"in_service","revision":3}');
+  perform public.visit_action(gen_random_uuid(),r||'{"action":"completed","revision":4}');
+  draft:=public.visit_action(gen_random_uuid(),r||'{"action":"create_bill","revision":5}');
+  assert public.visit_action(gen_random_uuid(),r||'{"action":"create_bill","revision":5}')=draft;
+  line:=jsonb_build_object('item_id',cut,'provider',person,'list_cents',180000,'unit_cents',180000,'quantity',1);
+  charge:=jsonb_build_object('bill',jsonb_build_object('version',gen_random_uuid(),'session_id',public.drawer_status()->'session'->'id',
+    'bill_id',draft,'appointment_id',first_id,'customer_id',client_id,'lines',jsonb_build_array(line)),'tendered_cents',600000);
+  expected:=(public.drawer_status()->'session'->>'expected_cents')::bigint;
+  begin perform public.issue_invoice(gen_random_uuid(),charge);assert false;exception when raise_exception then assert sqlerrm like 'Keep all%';end;
+  assert (public.drawer_status()->'session'->>'expected_cents')::bigint=expected;
+  charge:=jsonb_set(charge,'{bill,lines}',jsonb_build_array(line,
+    line||jsonb_build_object('item_id',wash->'id','provider',other_person),
+    (line-'provider')||jsonb_build_object('item_id',oil->'id')));
+  k:=gen_random_uuid();
+  sale:=public.issue_invoice(k,charge);
+  assert sale=public.issue_invoice(k,charge);
+  assert sale->'lines'->0->>'provider_name'='Anu' and sale->'lines'->1->>'provider_name'='Studio owner';
+  assert public.day_schedule(d)->'visits'->0->'receipt'=sale->'number';
+  begin perform public.issue_invoice(gen_random_uuid(),jsonb_set(charge,'{bill,version}',to_jsonb(gen_random_uuid())));assert false;
+    exception when raise_exception then assert sqlerrm like 'This visit has already%';end;
+  assert (public.drawer_status()->'session'->>'expected_cents')::bigint=expected+540000;
+  assert public.catalog_snapshot()->'items'->0->>'units'='1';
+  assert (select revision from public.calendar_revision)>0;
+  assert (public.transaction_history('bills','Maya')->0->>'number')=sale->>'number';
+  assert public.transaction_history('bills','#FS-'||(sale->>'number'))->0->>'customer'='Maya';
+  assert public.find_customers('Maya','search')->0->>'visits'='1';
+  assert public.day_schedule(d)->'visits'->0->>'mobile_hint'='077 ••• 4567';
+  assert sale->>'total_cents'='540000' and sale->>'change_cents'='60000';
+  assert not sale ? 'birthday' and not sale ? 'mobile';
+  -- A profile-linked walk-in uses the same payment path without an appointment.
+  charge:=jsonb_build_object('bill',jsonb_build_object('version',gen_random_uuid(),'session_id',public.drawer_status()->'session'->'id',
+    'customer_id',client_id,'lines',jsonb_build_array(line)),'tendered_cents',180000);
+  perform public.issue_invoice(gen_random_uuid(),charge);
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from salon.invoices where customer_id is not null)=2;
+  assert (select count(*) from salon.invoices where appointment_id is not null)=1;
+end $$;

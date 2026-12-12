@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ScrollView, Text, TextInput, View } from 'react-native'
+import { expenseTotals, dateLabel, localTime, timeLabel, salonDay } from '@flash/shared'
+import { Heading, Metric, Next, Select, Total, Panes, u, useTablet } from './Layout'
+import { ShoppingBag, ChevronRight, Landmark } from 'lucide-react-native'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import { getDocumentAsync } from 'expo-document-picker'
 import { File, Paths } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
@@ -27,6 +30,9 @@ export function Expenses({
 }) {
   const [config, set] = useState<ReturnType<typeof settings.parse>>()
   const [rows, list] = useState<Expense[]>([])
+  const [adding, add] = useState(false)
+  const [expanded, expand] = useState('')
+  const wide = useTablet()
   const [amount, enter] = useState('')
   const [category, choose] = useState('')
   const [date, setDate] = useState('')
@@ -92,7 +98,12 @@ export function Expenses({
   }
   function finish(value: unknown) {
     const posted = expenseEntry.parse(value)
-    confirm('Recorded ' + formatLkr(posted.amount_cents) + ' for ' + posted.category + '.')
+    confirm(
+      formatLkr(posted.amount_cents) +
+        ' recorded and deducted from ' +
+        (posted.source === 'drawer' ? 'cash.' : 'the bank.'),
+    )
+    add(false)
     enter('')
     choose('')
     describe('')
@@ -154,105 +165,163 @@ export function Expenses({
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&
     date <= config.today &&
     new Date(date).toJSON()?.slice(0, 10) === date
-  return (
-    <ScrollView contentContainerStyle={s.cash} keyboardShouldPersistTaps="handled">
-      <View style={s.heading}>
-        <Text style={s.title}>Paid expenses</Text>
-        <Action
-          title="Refresh"
-          subtle
-          onPress={() => refresh(tick + 1)}
-          disabled={offline || frozen}
-        />
+  const totals = expenseTotals(rows)
+  const button = (
+    <Action
+      title={wide ? '+  Add expense' : 'Add expense'}
+      disabled={adding || !config || offline}
+      onPress={() => {
+        add(true)
+        confirm('')
+      }}
+    />
+  )
+  const detail = adding ? (
+    <>
+      <Heading title="Add expense" back={frozen ? undefined : () => add(false)} />
+      <Text style={s.label}>Amount (LKR)</Text>
+      <TextInput
+        style={s.input}
+        accessibilityLabel="Amount in LKR"
+        keyboardType="decimal-pad"
+        editable={!frozen}
+        value={amount}
+        onChangeText={enter}
+      />
+      <Select
+        label="Category"
+        value={category}
+        options={config?.categories.filter((c) => c.active) ?? []}
+        change={choose}
+        disabled={frozen}
+      />
+      <Text style={s.label}>Description</Text>
+      <TextInput
+        style={s.input}
+        accessibilityLabel="Expense note"
+        editable={!frozen}
+        value={note}
+        onChangeText={describe}
+        maxLength={300}
+      />
+      <Text style={s.label}>Paid from</Text>
+      <View style={s.filters}>
+        {(['drawer', 'bank'] as const).map((value, i) => (
+          <Pressable
+            key={value}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: source === value }}
+            style={[s.filter, value === source && s.selectedFilter]}
+            disabled={frozen}
+            onPress={() => select(value)}
+          >
+            <Text style={value === source ? s.accent : s.meta}>{i ? 'Bank transfer' : 'Cash'}</Text>
+          </Pressable>
+        ))}
       </View>
-      <View style={s.sheet}>
-        <Text style={s.label}>Amount paid (LKR)</Text>
-        <TextInput
-          accessibilityLabel="Amount paid"
-          editable={!frozen}
-          style={s.input}
-          keyboardType="decimal-pad"
-          value={amount}
-          onChangeText={enter}
-        />
-        <Text style={s.label}>Category</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-          {config?.categories
-            .filter((c) => c.active)
-            .map((c) => (
-              <Action
-                key={c.id}
-                title={c.name}
-                disabled={frozen}
-                subtle={category !== c.id}
-                onPress={() => choose(c.id)}
-              />
-            ))}
-        </View>
-        <Text style={s.label}>Paid from</Text>
-        <View style={s.filters}>
-          {(['drawer', 'bank'] as const).map((code) => (
-            <Action
-              key={code}
-              title={code === 'drawer' ? 'Cash drawer' : 'Bank'}
-              subtle={source !== code}
-              disabled={frozen}
-              onPress={() => select(code)}
-            />
-          ))}
-        </View>
-        <Text style={s.label}>Date paid (YYYY-MM-DD)</Text>
-        <TextInput
-          accessibilityLabel="Date paid"
-          style={s.input}
-          editable={!frozen}
-          value={date}
-          onChangeText={setDate}
-        />
-        <TextInput
-          accessibilityLabel="Expense note"
-          placeholder="Optional note"
-          style={s.input}
-          editable={!frozen}
-          value={note}
-          onChangeText={describe}
-          maxLength={300}
-        />
+      <Text style={s.label}>Date paid (YYYY-MM-DD)</Text>
+      <TextInput
+        style={s.input}
+        accessibilityLabel="Date paid"
+        editable={!frozen}
+        value={date}
+        onChangeText={setDate}
+      />
+      <View style={s.input}>
         <Action
-          title={file ? 'Remove ' + file.name : 'Attach private receipt'}
+          title={file ? 'Remove ' + file.name : 'Attach receipt'}
           subtle
           disabled={frozen}
           onPress={() => (file ? attach(undefined) : pick())}
         />
-        <Action
+      </View>
+      {!!(message || error) && <Text style={s.warning}>{message || error}</Text>}
+      <View style={u.bottom}>
+        <Next
           title={
             busy || preparing
               ? 'Recording…'
               : pending
                 ? 'Check expense and retry'
-                : 'Record paid expense'
+                : 'Record expense'
           }
+          amount={cents ?? undefined}
           disabled={offline || busy || preparing || (!pending && !valid)}
           onPress={submit}
         />
-        {!!(message || error) && <Text style={s.warning}>{message || error}</Text>}
-        {!!success && <Text style={s.good}>{success}</Text>}
       </View>
-      <Text style={s.name}>My expenses posted today</Text>
-      {rows.map((r) => (
-        <View key={r.id} style={s.pair}>
-          <View>
-            <Text style={s.name}>
-              {r.category} · {r.source}
-            </Text>
-            <Text style={s.meta}>
-              {r.reversal_reason ? 'Reversed' : r.reviewed_by ? 'Reviewed' : 'Recorded'} ·{' '}
-              {r.paid_on}
-            </Text>
-          </View>
-          <Text style={s.money}>{formatLkr(r.amount_cents)}</Text>
+    </>
+  ) : null
+  return (
+    <Panes detail={detail} focus={adding}>
+      <View style={s.heading}>
+        <Text style={s.title}>Expenses</Text>
+        {wide && button}
+      </View>
+      {!!success && (
+        <View style={u.notice}>
+          <Text style={s.good} accessibilityLiveRegion="polite">
+            {success}
+          </Text>
         </View>
-      ))}
-    </ScrollView>
+      )}
+      <Text style={u.sub}>{dateLabel(config?.today ?? salonDay(), 'weekday')}</Text>
+      {!adding && !!message && <Text style={s.warning}>{message}</Text>}
+      <View style={u.list}>
+        {!rows.length && (
+          <Text style={s.empty}>
+            {config ? 'No expenses posted today.' : 'No expenses loaded.'}
+          </Text>
+        )}
+        {rows.map((r) => {
+          const Icon = r.source === 'drawer' ? ShoppingBag : Landmark
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={r.id}
+              style={s.line}
+              onPress={() => expand(expanded === r.id ? '' : r.id)}
+            >
+              <View style={u.inline}>
+                <View
+                  style={[
+                    s.symbol,
+                    { backgroundColor: r.source === 'drawer' ? '#fbefdc' : '#edf0fa' },
+                  ]}
+                >
+                  <Icon size={19} color={r.source === 'drawer' ? '#995909' : '#365498'} />
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.name}>{r.category}</Text>
+                  <Text style={s.meta}>
+                    {r.source === 'drawer' ? 'Cash' : 'Bank transfer'}
+                    {r.posted_at ? ' · ' + timeLabel(localTime(r.posted_at)) : ''}
+                  </Text>
+                </View>
+                <ChevronRight color="#70616b" size={16} />
+              </View>
+              <Metric
+                label={r.reversal_reason ? 'Reversed' : r.note || r.paid_on}
+                value={formatLkr(r.amount_cents)}
+              />
+              {expanded === r.id && (
+                <Text style={s.meta}>
+                  {r.actor} · {r.paid_on} ·{' '}
+                  {r.reversal_reason ??
+                    (r.reviewed_by ? 'Reviewed by ' + r.reviewed_by : 'Awaiting review')}
+                </Text>
+              )}
+            </Pressable>
+          )
+        })}
+      </View>
+      <View style={s.sheet}>
+        <Metric label="Paid in cash" value={formatLkr(totals.cash).slice(4)} />
+        <Metric label="Paid by bank" value={formatLkr(totals.bank).slice(4)} />
+        <Total amount={totals.total} />
+      </View>
+      <Action subtle title="Refresh" onPress={() => refresh((n) => n + 1)} disabled={frozen} />
+      {!wide && <View style={u.bottom}>{button}</View>}
+    </Panes>
   )
 }

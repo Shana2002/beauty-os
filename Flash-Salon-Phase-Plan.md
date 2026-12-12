@@ -79,13 +79,15 @@ The checkout migration is applied to the shared development database. The phone 
 Also test the LKR 1,800 service-only and product-only paths, the LKR 3,600 standard mixed bill and an approval for an outdated bill version.
 
 <a id="phase-4"></a>
-## Phase 4 · Customers, scheduling and appointment checkout
+## Phase 4 · Customers, scheduling and appointment checkout · In progress
 
-- [ ] Require a name and mobile for saved profiles. Search by name or normalized +94 number, warn about matches and allow relatives to share a number. Link visits and bills by customer ID. Keep walk-in checkout available without a profile.
-- [ ] Offer manual birthday entry, an optional on-device Sri Lankan NIC suggestion or skip. Support legacy V/X and 12-digit formats using section 03 of the plan. Allow correction and confirmation, then clear the NIC. Keep marketing consent separate. Show the next birthday on the profile and upcoming birthdays to admins.
-- [ ] Give admins tools to review duplicates, correct records and handle withdrawal and removal requests. Show staff relevant visit history.
-- [ ] Connect employee profiles to working hours, shifts, leave and blocked times. Use service duration to derive the end time. In `book_visit`, enforce availability with a PostgreSQL exclusion constraint for each employee's active time ranges. Refresh calendars across devices with Realtime.
-- [ ] Support booking, rescheduling, check-in, service, completion, cancellation and no-show. Keep payment status separate. From Today, create one bill per appointment, copying services and performers. Allow retail additions and reuse cash checkout.
+The migration is applied to the shared development project. Local database checks cover booking conflicts and appointment checkout. The signed-in phone, tablet and admin calendar walkthrough remains open.
+
+- [x] Require a name and mobile for saved profiles. Search by name or normalized +94 number, warn about matches and allow relatives to share a number. Link visits and bills by customer ID. Keep walk-in checkout available without a profile.
+- [x] Offer manual birthday entry, an optional on-device Sri Lankan NIC suggestion or skip. Support legacy V/X and 12-digit formats using section 03 of the plan. Allow correction and confirmation, then clear the NIC. Keep marketing consent separate. Show the next birthday on the profile and upcoming birthdays to admins.
+- [x] Give admins tools to review duplicates, correct records and handle withdrawal and removal requests. Show staff relevant visit history.
+- [x] Connect employee profiles to working hours, shifts, leave and blocked times. Use service duration to derive the end time. In `book_visit`, enforce availability with a PostgreSQL exclusion constraint for each employee's active time ranges. Refresh calendars across devices with Realtime.
+- [x] Support booking, rescheduling, check-in, service, completion, cancellation and no-show. Keep payment status separate. From Today, create one bill per appointment, copying services and performers. Allow retail additions and reuse cash checkout.
 
 **Pass when** a 10:00–10:45 visit blocks a 10:30 start for that stylist and allows 10:45. Two simultaneous requests for one slot yield one booking. Cancellation releases it. Tapping Create bill twice returns one bill. Two performers retain their own lines.
 

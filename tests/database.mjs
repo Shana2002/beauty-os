@@ -169,6 +169,30 @@ try {
   console.log('Cash sales, approvals, expenses, retries and concurrent last unit passed.')
   console.log('Catalog, stock and drawer checks passed.')
   console.log('Database access, storage, invitation, replay and revocation tests passed.')
+  sql('-f', 'tests/phase4.sql')
+  writeFileSync(
+    raceFile,
+    `
+    begin;
+    set local role authenticated;
+    set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';
+    do $$ begin
+      perform public.book_visit(gen_random_uuid(),jsonb_build_object(
+        'day',public.checkout_settings()->'today','start','15:00',
+        'customer_id',public.find_customers('Maya','search')->0->'id',
+        'lines',jsonb_build_array(jsonb_build_object('item_id',public.catalog_snapshot()->'items'->1->'id',
+          'employee_id',public.my_access()->'id'))));
+      perform pg_sleep(0.3);
+    exception when exclusion_violation then null;
+    end $$;
+    commit;`,
+  )
+  assert.deepEqual(await Promise.all([device(), device()]), [0, 0])
+  assert.equal(
+    sql('-c', "select count(*) from salon.appointments where status='booked'").trim(),
+    '1',
+  )
+  console.log('Customers, shifts, concurrent bookings and appointment billing passed.')
   const rows = sql(
     '-c',
     `select json_build_array(p.proname,coalesce(p.proargnames,'{}'),p.proargtypes::regtype[],p.prorettype::regtype)

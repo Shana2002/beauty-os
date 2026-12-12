@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ScrollView, Text, TextInput, View } from 'react-native'
+import { Panes, Heading, Next, Metric, Select, Status, Total, u, useTablet } from './Layout'
+import { Check, Banknote } from 'lucide-react-native'
+import { salonDay, dateLabel, type Catalog } from '@flash/shared'
+import { Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
   adjustPrice,
@@ -18,6 +21,7 @@ import {
   settings,
   unitPrice,
   type Client,
+  type BillCustomer,
   type DraftLine,
   type Posting,
   type Receipt,
@@ -26,24 +30,64 @@ import { Action, s } from './Controls'
 
 export function PriceEdit({
   line,
+  catalog,
   save,
+  back,
+  remove,
+  others,
 }: {
   line: DraftLine
-  save: (value: DraftLine['adjustment']) => void
+  catalog: Catalog
+  save: (value: DraftLine) => void
+  back: () => void
+  remove?: () => void
+  others: DraftLine[]
 }) {
   const [amount, set] = useState(String(unitPrice(line) / 100))
   const [reason, explain] = useState(line.adjustment?.reason ?? '')
+  const [quantity, count] = useState(line.quantity)
+  const [provider, choose] = useState(line.provider)
   const [error, report] = useState('')
+  const item = line.item
+  const price = parseLkr(amount)
+  const available = catalog.items.find((i) => i.id === item.id)?.units ?? 0
+  const total =
+    price != null
+      ? draftTotal([...others, { ...line, quantity, adjustment: { cents: price, reason } }])
+      : null
   function apply() {
     try {
-      save(adjustPrice(line, amount, reason).adjustment)
+      save(adjustPrice({ ...line, provider, quantity }, amount, reason))
     } catch (e) {
       report((e as Error).message)
     }
   }
   return (
     <>
-      <Text style={s.label}>Unit price · List {formatLkr(line.item.price_cents)}</Text>
+      <Heading title="Edit item" back={back} />
+      <View style={s.line}>
+        <Text style={u.sub}>{item.name}</Text>
+        <Text style={s.meta}>
+          {item.duration_min ? item.duration_min + ' min · ' : ''}
+          {formatLkr(item.price_cents)}
+        </Text>
+      </View>
+      {item.kind === 'product' ? (
+        <View style={s.stepper}>
+          <Action title="−" disabled={quantity <= 1} onPress={() => count(quantity - 1)} />
+          <Text style={u.sub}>{quantity}</Text>
+          <Action title="+" disabled={quantity >= available} onPress={() => count(quantity + 1)} />
+        </View>
+      ) : (
+        <Select
+          label="Service provider"
+          value={provider ?? ''}
+          change={choose}
+          options={catalog.providers}
+          disabled={!remove}
+        />
+      )}
+      <Text style={s.label}>Price for this bill (LKR)</Text>
       <TextInput
         accessibilityLabel="Unit price in LKR"
         value={amount}
@@ -51,21 +95,38 @@ export function PriceEdit({
         style={s.input}
         keyboardType="decimal-pad"
       />
-      {parseLkr(amount) !== line.item.price_cents && (
-        <TextInput
-          accessibilityLabel="Reason for price change"
-          value={reason}
-          onChangeText={explain}
-          style={s.input}
-          placeholder="Reason for price change"
-          maxLength={300}
-        />
+      {price !== item.price_cents && (
+        <>
+          <Text style={s.label}>Reason for change</Text>
+          <TextInput
+            accessibilityLabel="Reason for price change"
+            value={reason}
+            onChangeText={explain}
+            style={s.input}
+            placeholder="Enter a reason"
+            maxLength={300}
+          />
+          <View style={s.customer}>
+            <Text style={s.meta}>
+              The regular price will stay at {formatLkr(item.price_cents)}.
+            </Text>
+          </View>
+          <Action
+            subtle
+            title="Restore list price"
+            onPress={() => {
+              set(String(item.price_cents / 100))
+              explain('')
+            }}
+          />
+        </>
       )}
+      {remove && <Action subtle title="Remove item" onPress={remove} />}
       {!!error && <Text style={s.warning}>{error}</Text>}
-      <Action title="Apply price" onPress={apply} />
-      {line.adjustment && (
-        <Action subtle title="Restore list price" onPress={() => save(undefined)} />
-      )}
+      <View style={u.bottom}>
+        {total !== null && <Metric label="New bill total" value={formatLkr(total)} />}
+        <Action title="Apply changes" disabled={total === null} onPress={apply} />
+      </View>
     </>
   )
 }
@@ -103,7 +164,7 @@ export function usePosting(client: Client, onRejected?: () => void) {
 function Paid({ sale }: { sale: Receipt }) {
   return (
     <View style={s.sheet}>
-      <Text style={s.good}>Paid in cash · Receipt #{sale.number}</Text>
+      <Text style={s.good}>Paid in cash · Receipt #FS-{sale.number}</Text>
       <Text style={s.title}>Flash Salon Studio</Text>
       <Text style={s.meta}>
         {new Date(sale.posted_at).toLocaleString('en-GB', { timeZone: businessTimeZone })} ·{' '}
@@ -178,7 +239,7 @@ export function TodaySales({ client }: { client: Client }) {
           <Action
             key={r.id}
             subtle
-            title={'#' + r.number + ' · ' + r.lines[0].name + ' · ' + formatLkr(r.total_cents)}
+            title={'#FS-' + r.number + ' · ' + r.lines[0].name + ' · ' + formatLkr(r.total_cents)}
             onPress={() => open(r)}
           />
         ))
@@ -190,6 +251,9 @@ export function TodaySales({ client }: { client: Client }) {
 }
 
 export function Payment({
+  cashier,
+  providers,
+  customer,
   client,
   lines,
   offline,
@@ -197,9 +261,12 @@ export function Payment({
   onRejected,
   back,
 }: {
+  cashier: string
+  providers: Catalog['providers']
   client: Client
   lines: DraftLine[]
   offline: boolean
+  customer?: BillCustomer
   onPaid: () => void
   onRejected: () => void
   back: () => void
@@ -239,7 +306,7 @@ export function Payment({
         return
       }
       const match = approvals.parse(queue.data).find((r) => r.id === version)
-      setBill(billVersion(lines, drawer.session.id, version))
+      setBill(billVersion(lines, drawer.session.id, version, customer))
       requireApproval(adjustmentAmount(lines) > policy.limit_cents)
       approve(!!match?.approved)
       request(!!match)
@@ -255,7 +322,7 @@ export function Payment({
     return () => {
       alive = false
     }
-  }, [client, lines, version, tick, offline, pending, sale])
+  }, [client, lines, version, tick, offline, pending, sale, customer])
   async function ask() {
     if (!bill) return
     check(true)
@@ -303,93 +370,171 @@ export function Payment({
       },
     )
   }
-  if (sale)
-    return (
-      <ScrollView contentContainerStyle={s.cash}>
-        <Paid sale={sale} />
-        <Action title="New bill" onPress={back} />
-      </ScrollView>
-    )
-  return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.cash}>
-      <Text style={s.title}>Cash payment</Text>
-      <View style={s.sheet}>
-        {lines.map((l, i) => (
-          <View key={i} style={s.heading}>
-            <View style={s.grow}>
-              <Text style={s.name}>
-                {l.quantity} × {l.item.name}
+  const wide = useTablet()
+  const [name] = useState(customer?.name ?? 'Walk-in customer')
+  const [showReceipt, toggle] = useState(false)
+  const summary = (
+    <View style={s.sheet}>
+      <View style={s.heading}>
+        <Text style={[u.sub, s.grow]}>{name}</Text>
+        <Status label={sale ? 'Paid' : 'In progress'} />
+      </View>
+      <Text style={s.meta}>
+        {dateLabel(salonDay(sale ? new Date(sale.posted_at) : new Date()), 'full')} ·{' '}
+        {sale?.cashier ?? cashier}
+      </Text>
+      {sale
+        ? sale.lines.map((l, i) => (
+            <View key={i} style={s.line}>
+              <Metric label={l.name} value={formatLkr(l.quantity * l.unit_cents).slice(4)} />
+              <Text style={s.meta}>
+                {l.quantity} × {formatLkr(l.unit_cents)} {l.provider_name}
               </Text>
-              {l.adjustment && <Text style={s.meta}>{l.adjustment.reason}</Text>}
             </View>
-            <Text style={s.money}>{formatLkr(unitPrice(l) * l.quantity)}</Text>
-          </View>
-        ))}
-        <View style={s.pair}>
-          <Text style={s.name}>Amount due</Text>
-          <Text style={s.title}>{formatLkr(total)}</Text>
+          ))
+        : lines.map((l, i) => (
+            <View style={[u.inline, s.line]} key={i}>
+              <View style={s.grow}>
+                <Text style={s.name}>{l.item.name}</Text>
+                <Text style={l.adjustment ? s.accent : s.meta}>
+                  {l.provider
+                    ? providers.find((p) => p.id === l.provider)?.name
+                    : l.quantity + ' × ' + formatLkr(unitPrice(l))}
+                  {l.adjustment
+                    ? ' · ' + l.adjustment.reason
+                    : l.item.duration_min
+                      ? ' · ' + l.item.duration_min + ' min'
+                      : ''}
+                </Text>
+              </View>
+              <Text style={s.money}>{formatLkr(unitPrice(l) * l.quantity).slice(4)}</Text>
+            </View>
+          ))}
+      <Total amount={sale?.total_cents ?? total} />
+    </View>
+  )
+  const canEdit = !pending && !checking && !(offline && requested)
+  const detail = sale ? (
+    <>
+      <View style={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 14 }}>
+        <View style={u.notice}>
+          <Check size={34} color="#116b4e" />
         </View>
-        {approved && <Text style={s.good}>Price approved</Text>}
-        {needsApproval && !approved && !pending ? (
-          <>
-            <Text style={s.meta}>
-              {requested
-                ? 'Waiting for an administrator. Refresh after approval.'
-                : 'An administrator must approve this adjustment.'}
-            </Text>
-            {!requested && (
-              <Action
-                title="Request approval"
-                disabled={offline || checking || !!message}
-                onPress={ask}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={s.label}>Cash tendered (LKR)</Text>
-            <TextInput
-              style={s.input}
-              accessibilityLabel="Cash tendered in LKR"
-              keyboardType="decimal-pad"
-              value={tender}
-              onChangeText={setTender}
-              editable={!pending}
-            />
-            {cash !== null && cash < total && (
-              <Text style={s.warning}>Short by {formatLkr(total - cash)}</Text>
-            )}
-            <Action
-              title={
-                busy ? 'Confirming…' : pending ? 'Check payment and retry' : 'Confirm cash payment'
-              }
-              onPress={submit}
-              disabled={
-                offline ||
-                busy ||
-                (!pending && (checking || !!message || !bill || cash === null || cash < total))
-              }
-            />
-          </>
-        )}
-        {!!(message || error) && <Text style={s.warning}>{error || message}</Text>}
-        {!pending && (
-          <>
-            <Action
-              title="Refresh"
-              subtle
-              disabled={offline || checking}
-              onPress={() => refresh(tick + 1)}
-            />
-            <Action
-              title={requested ? 'Cancel approval and edit' : 'Back to bill'}
-              subtle
-              disabled={checking || (offline && requested)}
-              onPress={edit}
-            />
-          </>
+        <Text style={s.title}>Payment received</Text>
+        <Text style={[s.title, { color: '#81274c', fontSize: 31 }]}>
+          {formatLkr(sale.total_cents)}
+        </Text>
+        <Text style={s.meta}>Cash · Receipt #FS-{sale.number}</Text>
+        {!wide && (
+          <Action
+            title={showReceipt ? 'Hide receipt' : 'View receipt'}
+            onPress={() => toggle(!showReceipt)}
+            subtle
+          />
         )}
       </View>
-    </ScrollView>
+      {!wide && showReceipt && <Paid sale={sale} />}
+      <Metric label="Cash received" value={formatLkr(sale.tendered_cents)} />
+      <Metric label="Change to return" value={formatLkr(sale.change_cents)} />
+      <Next title="New bill" onPress={back} />
+    </>
+  ) : (
+    <>
+      {!wide && (
+        <>
+          <Heading title="Take payment" back={canEdit && !requested ? edit : undefined} />
+          <View style={s.sheet}>
+            <Text style={s.meta}>Amount due</Text>
+            <Text style={[s.title, { fontSize: 30 }]}>{formatLkr(total)}</Text>
+            <Text style={s.meta}>{name}</Text>
+          </View>
+        </>
+      )}
+      <Text style={s.label}>Payment method</Text>
+      <View style={[s.pick, s.chosen, { minHeight: 52, justifyContent: 'center' }]}>
+        <Banknote size={20} color="#81274c" />
+        <Text style={s.accent}>Cash</Text>
+      </View>
+      {approved && <Text style={s.good}>Price approved</Text>}
+      {needsApproval && !approved && !pending ? (
+        <>
+          <Text style={s.meta}>
+            {requested
+              ? 'Waiting for an administrator. Refresh after approval.'
+              : 'An administrator must approve this adjustment.'}
+          </Text>
+          {!requested && (
+            <Action
+              title="Request approval"
+              disabled={offline || checking || !!message}
+              onPress={ask}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <Text style={s.label}>Cash received (LKR)</Text>
+          <TextInput
+            style={s.input}
+            accessibilityLabel="Cash tendered in LKR"
+            keyboardType="decimal-pad"
+            value={tender}
+            placeholder="0.00"
+            onChangeText={setTender}
+            editable={!pending}
+          />
+          {cash !== null &&
+            (cash < total ? (
+              <Text style={s.warning}>Short by {formatLkr(total - cash)}</Text>
+            ) : (
+              <View style={u.notice}>
+                <Text style={s.good}>Amount covered · Confirm before returning change.</Text>
+              </View>
+            ))}
+        </>
+      )}
+      {!!(message || error) && <Text style={s.warning}>{error || message}</Text>}
+      {!pending && (
+        <Action
+          title="Refresh"
+          subtle
+          disabled={offline || checking}
+          onPress={() => refresh(tick + 1)}
+        />
+      )}
+      {!wide && requested && !pending && (
+        <Action title="Cancel approval and edit" subtle disabled={!canEdit} onPress={edit} />
+      )}
+      {(pending || !needsApproval || approved) && (
+        <View style={u.bottom}>
+          <Next
+            title={busy ? 'Confirming…' : pending ? 'Check payment and retry' : 'Confirm cash'}
+            amount={pending ? undefined : total}
+            onPress={submit}
+            disabled={
+              offline ||
+              busy ||
+              (!pending && (checking || !!message || !bill || cash === null || cash < total))
+            }
+          />
+        </View>
+      )}
+    </>
+  )
+  return (
+    <Panes screen={sale ? 'paid' : 'pay'} focus detail={detail}>
+      <Text style={s.title}>{sale ? 'Payment status' : 'Take payment'}</Text>
+      {summary}
+      {!sale && !pending && (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Action
+            title={requested ? 'Cancel approval and edit' : '←  Back to bill'}
+            subtle
+            disabled={!canEdit}
+            onPress={edit}
+          />
+        </View>
+      )}
+    </Panes>
   )
 }

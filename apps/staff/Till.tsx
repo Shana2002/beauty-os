@@ -16,8 +16,23 @@ import {
   type DraftLine,
   type Drawer,
   type Member,
+  type BillCustomer,
 } from '@flash/shared'
 
+import { Avatar, u, Total, Metric, Next, Heading, tones } from './Layout'
+import { CustomerSearch } from './Customers'
+import {
+  ChevronRight,
+  Pencil,
+  Plus,
+  Check,
+  Droplet,
+  Scissors,
+  Wind,
+  Paintbrush,
+  Sparkles,
+} from 'lucide-react-native'
+import { maskMobile, salonDay, dateLabel } from '@flash/shared'
 import { Action, s } from './Controls'
 import { PriceEdit, Payment } from './Payment'
 export function Cash({ client, offline }: { client: Client; offline: boolean }) {
@@ -164,6 +179,9 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
 }
 
 type BillProps = {
+  chooseCustomer: (row: BillCustomer) => void
+  customer?: BillCustomer
+  unlink: () => void
   offline: boolean
   client: Client
   account: Member
@@ -172,12 +190,24 @@ type BillProps = {
   update: (lines: DraftLine[]) => void
 }
 const filters = ['Quick picks', 'Services', 'Products'] as const
-export function NewBill({ client, account, wide, lines, update, offline }: BillProps) {
+export function NewBill({
+  chooseCustomer,
+  client,
+  account,
+  wide,
+  lines,
+  update,
+  offline,
+  customer,
+  unlink,
+}: BillProps) {
+  const booked = !!customer?.appointment_id
+  const [choosing, pick] = useState(false)
   const [paying, pay] = useState(false)
   const [catalog, setCatalog] = useState<Catalog>({ items: [], providers: [] })
-  const [filter, select] = useState<(typeof filters)[number]>('Quick picks')
+  const [filter, select] = useState<(typeof filters)[number]>(booked ? 'Products' : 'Quick picks')
   const [query, search] = useState('')
-  const [review, showBill] = useState(false)
+  const [review, showBill] = useState(booked)
   const [editing, edit] = useState<number>()
   const [loading, load] = useState(true)
   const [error, report] = useState('')
@@ -209,7 +239,7 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
     }
   }, [client, version, offline])
   const filtered = findItems(
-    catalog.items.filter((item) => item.active),
+    catalog.items.filter((item) => item.active && (!booked || item.kind === 'product')),
     query,
   ).filter((item) =>
     filter === 'Quick picks'
@@ -219,6 +249,7 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
         : item.kind === 'service',
   )
   const total = draftTotal(lines)
+  const original = draftTotal(lines.map((l) => ({ ...l, adjustment: undefined })))
   const units = lines.reduce((sum, line) => sum + line.quantity, 0)
   const amount = total === null ? 'Total too large' : formatLkr(total)
   function add(item: CatalogItem) {
@@ -227,30 +258,31 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
     update(next)
     edit(undefined)
   }
-  function change(
-    index: number,
-    fields: Partial<Pick<DraftLine, 'provider' | 'quantity' | 'adjustment'>>,
-  ) {
-    update(lines.map((l, i) => (i === index ? { ...l, ...fields } : l)))
-  }
   function remove(index: number) {
     update(lines.filter((_, i) => i !== index))
     edit(undefined)
     if (lines.length === 1) showBill(false)
   }
   function clear() {
-    Alert.alert('Clear this bill?', 'All items will be removed from this walk-in draft.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: () => {
-          update([])
-          edit(undefined)
-          showBill(false)
+    Alert.alert(
+      'Clear this bill?',
+      booked
+        ? 'The visit stays available in the calendar. Any extra products and price edits will be discarded.'
+        : 'All items will be removed from this draft.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: () => {
+            update([])
+            unlink()
+            edit(undefined)
+            showBill(false)
+          },
         },
-      },
-    ])
+      ],
+    )
   }
   const refreshNow = () => {
     load(true)
@@ -259,11 +291,15 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
   if (paying)
     return (
       <Payment
+        cashier={account.name}
+        providers={catalog.providers}
+        customer={customer}
         client={client}
         lines={lines}
         offline={offline}
         onPaid={() => {
           update([])
+          unlink()
           refreshNow()
         }}
         onRejected={refreshNow}
@@ -276,10 +312,17 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
       />
     )
   const browse = (
-    <View style={s.browse}>
+    <View
+      style={[s.browse, wide && { padding: 24, gap: 16 }]}
+      pointerEvents={editing !== undefined || choosing ? 'none' : 'auto'}
+    >
       <View style={s.heading}>
         <Text style={s.title}>New bill</Text>
-        <Action title="Refresh" onPress={refreshNow} disabled={loading} subtle />
+        {wide && !error ? (
+          <Text style={s.meta}>Kochchikade · {dateLabel(salonDay())}</Text>
+        ) : (
+          <Action title="Refresh" onPress={refreshNow} disabled={loading} subtle />
+        )}
       </View>
       <TextInput
         accessibilityLabel="Search services or products"
@@ -290,19 +333,26 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
         autoCorrect={false}
       />
       <View style={s.filters}>
-        {filters.map((f) => (
-          <Pressable
-            key={f}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === f }}
-            onPress={() => select(f)}
-            style={[s.filter, filter === f && s.selectedFilter]}
-          >
-            <Text style={filter === f ? s.accent : s.meta}>{f}</Text>
-          </Pressable>
-        ))}
+        {filters
+          .filter((f) => !booked || f === 'Products')
+          .map((f) => (
+            <Pressable
+              key={f}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filter === f }}
+              onPress={() => select(f)}
+              style={[s.filter, filter === f && s.selectedFilter]}
+            >
+              <Text style={filter === f ? s.accent : s.meta}>{f}</Text>
+            </Pressable>
+          ))}
       </View>
-      {!wide && <Text style={s.meta}>Walk-in customer</Text>}
+      {!wide && (
+        <View style={s.heading}>
+          <Text style={s.meta}>{customer?.name ?? 'Walk-in customer'}</Text>
+          {customer && !lines.length && <Action title="Clear" subtle onPress={clear} />}
+        </View>
+      )}
       {error !== '' && (
         <Text accessibilityLiveRegion="polite" style={s.warning}>
           {error}
@@ -314,7 +364,18 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[s.list, wide && s.grid]}
       >
-        {filtered.map((item) => {
+        {filtered.map((item, index) => {
+          const Icon =
+            item.kind === 'product'
+              ? Droplet
+              : /blow|wash/i.test(item.name)
+                ? Wind
+                : /cut|trim/i.test(item.name)
+                  ? Scissors
+                  : /colou?r/i.test(item.name)
+                    ? Paintbrush
+                    : Sparkles
+          const [backgroundColor, color] = tones[item.kind === 'product' ? 2 : index % 5]
           const product = item.kind === 'product'
           const selected = lines
             .filter((l) => l.item.id === item.id)
@@ -343,8 +404,8 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
                 product && !item.units && s.dim,
               ]}
             >
-              <View style={[s.symbol, product && s.retail]}>
-                <Text style={product ? s.good : s.accent}>{product ? '◈' : '✂'}</Text>
+              <View style={[s.symbol, { backgroundColor }]}>
+                <Icon size={20} color={color} />
               </View>
               <View style={s.grow}>
                 <Text style={s.name}>{item.name}</Text>
@@ -354,7 +415,13 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
                 </Text>
               </View>
               {!wide && <Text style={s.money}>{formatLkr(item.price_cents).slice(4)}</Text>}
-              <Text style={s.plus}>{selected > 0 ? '✓' : '+'}</Text>
+              {selected ? (
+                <View style={{ padding: 5, borderRadius: 20, backgroundColor: '#792648' }}>
+                  <Check size={15} color="white" />
+                </View>
+              ) : (
+                <Plus size={20} color="#6a6069" />
+              )}
             </Pressable>
           )
         })}
@@ -383,128 +450,156 @@ export function NewBill({ client, account, wide, lines, update, offline }: BillP
   )
   const bill = (
     <View style={[s.bill, wide && s.side]}>
-      <View style={s.heading}>
-        <Text style={s.title}>Current bill</Text>
-        <Action title="Clear" onPress={clear} disabled={!lines.length} subtle />
-      </View>
-      <View style={s.customer}>
-        <Text style={s.name}>Walk-in customer</Text>
-        <Text style={s.meta}>
-          {units} {units === 1 ? 'item' : 'items'}
-        </Text>
-      </View>
-      <ScrollView style={s.grow} keyboardShouldPersistTaps="handled">
-        {!lines.length && <Text style={s.empty}>Add your first item to begin.</Text>}
-        {lines.map((line, index) => {
-          const item = line.item
-          const provider = catalog.providers.find((p) => p.id === line.provider)
-          const available = catalog.items.find((i) => i.id === item.id)?.units ?? 0
-          const issue = loading || error ? null : lineIssue(line, catalog)
-          const subtotal = draftTotal([line])
-          return (
-            <View key={index} style={s.line}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={'Edit ' + item.name}
-                accessibilityState={{ expanded: editing === index }}
-                onPress={() => edit(editing === index ? undefined : index)}
-                style={s.heading}
-              >
-                <View style={s.grow}>
-                  <Text style={s.name}>{item.name}</Text>
-                  <Text style={s.meta}>
-                    {item.kind === 'product'
-                      ? line.quantity + ' × ' + formatLkr(unitPrice(line))
-                      : (provider?.name ?? 'Choose provider') + ' · ' + item.duration_min + ' min'}
-                  </Text>
-                </View>
-                <Text style={s.money}>
-                  {subtotal === null ? '—' : formatLkr(subtotal).slice(4)}
-                </Text>
-                <Text style={s.accent}>{editing === index ? 'Close' : 'Edit'}</Text>
-              </Pressable>
-              {line.adjustment && (
-                <Text style={s.accent}>
-                  List {formatLkr(item.price_cents)} · {line.adjustment.reason}
-                </Text>
-              )}
-              {issue && <Text style={s.warning}>{issue}</Text>}
-              {editing === index && (
-                <>
-                  {item.kind === 'product' ? (
-                    <View style={s.stepper}>
-                      <Action
-                        title="−"
-                        disabled={line.quantity <= 1}
-                        onPress={() => change(index, { quantity: line.quantity - 1 })}
-                      />
-                      <Text style={s.name}>{line.quantity}</Text>
-                      <Action
-                        title="+"
-                        disabled={line.quantity >= available || !!error}
-                        onPress={() => change(index, { quantity: line.quantity + 1 })}
-                      />
-                    </View>
-                  ) : (
-                    <>
-                      <Text style={s.label}>Service provider</Text>
-                      {catalog.providers.map((p) => (
-                        <Pressable
-                          key={p.id}
-                          accessibilityRole="radio"
-                          accessibilityState={{ checked: p.id === line.provider }}
-                          onPress={() => change(index, { provider: p.id })}
-                          style={[s.provider, p.id === line.provider && s.chosen]}
-                        >
-                          <Text style={s.name}>{p.name}</Text>
-                          <Text style={s.accent}>{p.id === line.provider ? '✓' : ''}</Text>
-                        </Pressable>
-                      ))}
-                    </>
-                  )}
-                  <PriceEdit
-                    line={line}
-                    save={(adjustment) => {
-                      change(index, { adjustment })
-                      edit(undefined)
-                    }}
-                  />
-                  <Action subtle title="Remove item" onPress={() => remove(index)} />
-                </>
-              )}
-            </View>
-          )
-        })}
-        {!wide && (
-          <Action
-            title="+ Add another item"
-            subtle
-            onPress={() => {
+      {editing !== undefined ? (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1, gap: 15 }}
+        >
+          <PriceEdit
+            line={lines[editing]}
+            others={lines.filter((_, i) => i !== editing)}
+            catalog={catalog}
+            back={() => edit(undefined)}
+            save={(value) => {
+              update(lines.map((l, i) => (i === editing ? value : l)))
               edit(undefined)
-              showBill(false)
+            }}
+            remove={
+              booked && lines[editing].item.kind === 'service' ? undefined : () => remove(editing)
+            }
+          />
+        </ScrollView>
+      ) : choosing ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16 }}>
+          <Heading title="Choose customer" back={() => pick(false)} />
+          {customer && (
+            <Action
+              title="Use walk-in customer"
+              onPress={() => {
+                unlink()
+                pick(false)
+              }}
+              subtle
+            />
+          )}
+          <CustomerSearch
+            client={client}
+            onSelect={(c) => {
+              chooseCustomer({ name: c.name, customer_id: c.id, mobile_hint: maskMobile(c.mobile) })
+              pick(false)
             }}
           />
-        )}
-      </ScrollView>
-      <View style={s.heading}>
-        <Text style={s.name}>Total</Text>
-        <Text style={s.title}>{amount}</Text>
-      </View>
-      {(offline || error) && <Text style={s.warning}>Reconnect to post this bill.</Text>}
-      {lines.length > 200 && <Text style={s.warning}>A bill can have up to 200 lines.</Text>}
-      <Action
-        title="Take payment"
-        disabled={
-          editing !== undefined ||
-          offline ||
-          !!error ||
-          loading ||
-          !total ||
-          lines.length > 200 ||
-          lines.some((l) => !!lineIssue(l, catalog))
-        }
-        onPress={() => pay(true)}
-      />
+        </ScrollView>
+      ) : (
+        <>
+          <View style={s.heading}>
+            <Heading title="Current bill" back={!wide ? () => showBill(false) : undefined} />
+            <Action title="Clear" onPress={clear} disabled={!lines.length && !customer} subtle />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={booked}
+            onPress={() => pick(true)}
+            style={[s.customer, u.inline]}
+          >
+            <Avatar name={customer?.name ?? 'Walk-in'} />
+            <View style={s.grow}>
+              <Text style={s.name}>{customer?.name ?? 'Walk-in customer'}</Text>
+              <Text style={s.accent}>
+                {customer ? (customer.mobile_hint ?? 'Customer added') : 'Add customer'}
+              </Text>
+            </View>
+            {!booked && <ChevronRight size={17} color="#776973" />}
+          </Pressable>
+          <View style={s.heading}>
+            <Text style={u.sub}>
+              {units} {units === 1 ? 'item' : 'items'}
+            </Text>
+            <Text style={s.meta}>LKR</Text>
+          </View>
+          <ScrollView style={s.grow} keyboardShouldPersistTaps="handled">
+            {!lines.length && <Text style={s.empty}>Add your first item to begin.</Text>}
+            {lines.map((line, index) => {
+              const item = line.item
+              const provider = catalog.providers.find((p) => p.id === line.provider)
+              const issue = loading || error ? null : lineIssue(line, catalog)
+              const subtotal = draftTotal([line])
+              return (
+                <Pressable
+                  key={index}
+                  accessibilityRole="button"
+                  accessibilityLabel={'Edit ' + item.name}
+                  style={s.line}
+                  onPress={() => edit(index)}
+                >
+                  <View style={u.inline}>
+                    <View style={s.grow}>
+                      <Text style={s.name}>{item.name}</Text>
+                      <Text style={line.adjustment ? s.accent : s.meta}>
+                        {item.kind === 'product'
+                          ? line.quantity + ' × ' + formatLkr(unitPrice(line))
+                          : (provider?.name ?? 'Choose provider') +
+                            ' · ' +
+                            item.duration_min +
+                            ' min'}
+                        {line.adjustment ? ' · Price adjusted' : ''}
+                      </Text>
+                    </View>
+                    <Text style={s.money}>
+                      {subtotal === null ? '—' : formatLkr(subtotal).slice(4)}
+                    </Text>
+                    <Pencil size={16} color="#776973" />
+                  </View>
+                  {!!issue && <Text style={s.warning}>{issue}</Text>}
+                </Pressable>
+              )
+            })}
+            {total !== null && original !== null && lines.some((l) => l.adjustment) && (
+              <>
+                <Metric label="Original prices" value={formatLkr(original).slice(4)} />
+                {lines.map(
+                  (l, i) =>
+                    l.adjustment && (
+                      <Metric
+                        key={i}
+                        label={l.adjustment.reason}
+                        value={
+                          (unitPrice(l) > l.item.price_cents ? '+' : '') +
+                          formatLkr((unitPrice(l) - l.item.price_cents) * l.quantity).slice(4)
+                        }
+                      />
+                    ),
+                )}
+              </>
+            )}
+            {!wide && (
+              <Action
+                title={booked ? '+ Add products' : '+ Add another item'}
+                subtle
+                onPress={() => {
+                  edit(undefined)
+                  showBill(false)
+                }}
+              />
+            )}
+          </ScrollView>
+          {total === null ? <Text style={s.warning}>{amount}</Text> : <Total amount={total} />}
+          {(offline || error) && <Text style={s.warning}>Reconnect to post this bill.</Text>}
+          {lines.length > 200 && <Text style={s.warning}>A bill can have up to 200 lines.</Text>}
+          <Next
+            title="Take payment"
+            disabled={
+              offline ||
+              !!error ||
+              loading ||
+              !total ||
+              lines.length > 200 ||
+              lines.some((l) => !!lineIssue(l, catalog))
+            }
+            onPress={() => pay(true)}
+          />
+        </>
+      )}
     </View>
   )
   return wide ? (

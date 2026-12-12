@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw, FileDown } from 'lucide-react'
+import { Back, DateField, Grid, Row, Badge, Find } from './Directory'
+import { salonDay, dateLabel, expenseTotals } from '@flash/shared'
+import { AddExpense } from './AddExpense'
+import { RefreshCw, FileDown, Plus, Landmark } from 'lucide-react'
 import {
   approvals,
   bills,
@@ -20,7 +23,15 @@ type Action = (action: string, payload: Record<string, string | number | boolean
 const date = (time: string) =>
   new Date(time).toLocaleString('en-GB', { timeZone: businessTimeZone })
 
-export function Transactions({ client, kind }: { client: Client; kind: 'bills' | 'expenses' }) {
+export function Transactions({
+  client,
+  kind,
+  cash,
+}: {
+  cash: () => void
+  client: Client
+  kind: 'bills' | 'expenses'
+}) {
   const sales = kind === 'bills'
   const [policy, set] = useState<Config>()
   const [requests, queue] = useState<Approval[]>([])
@@ -117,95 +128,222 @@ export function Transactions({ client, kind }: { client: Client; kind: 'bills' |
       report('Unable to download this receipt. Check access and try again.')
     }
   }
+  const [view, open] = useState('')
+  const [day, change] = useState(() => salonDay())
+  useEffect(() => {
+    const timer = setTimeout(() => find(query.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [query])
+  const bill = salesRows.find((r) => r.id === view)
+  const expense = paid.find((x) => x.id === view)
+  const close = () => open('')
+  const reload = () => refresh((n) => n + 1)
+  const title = sales ? 'Bills & payments' : 'Expenses'
+  const back = <Back label={sales ? 'Back to bills' : 'Back to expenses'} close={close} />
+  const alert = message && (
+    <p role="alert">
+      {message} <button onClick={reload}>Refresh</button>
+    </p>
+  )
+  if (view === 'new' && policy)
+    return (
+      <AddExpense
+        client={client}
+        policy={policy}
+        cancel={close}
+        saved={(d) => {
+          change(d)
+          close()
+          reload()
+        }}
+      />
+    )
+  if (bill)
+    return (
+      <>
+        <header>
+          <h1>Receipt</h1>
+          <Badge label="Paid" />
+        </header>
+        {alert}
+        <div className="page-pair equal">
+          <section className="panel">
+            <h2>Receipt #FS-{bill.number}</h2>
+            <strong>{bill.customer ?? 'Walk-in'}</strong>
+            <p>
+              {dateLabel(salonDay(new Date(bill.posted_at)), 'long')} · {bill.cashier}
+            </p>
+            <Lines bill={bill} />
+            <div className="bottom">{back}</div>
+          </section>
+          <section className="panel">
+            <h2>Cash payment</h2>
+            <div className="stat">
+              Cash received<strong>{formatLkr(bill.tendered_cents)}</strong>
+            </div>
+            <div className="stat">
+              Returned<strong>{formatLkr(bill.change_cents)}</strong>
+            </div>
+            <div className="stat total">
+              Paid in full<strong>{formatLkr(bill.total_cents)}</strong>
+            </div>
+          </section>
+        </div>
+      </>
+    )
+  if (policy && (expense || view === 'manage'))
+    return (
+      <>
+        <header>
+          <h1>{expense ? 'Expense details' : sales ? 'Price approvals' : 'Expense categories'}</h1>
+          {back}
+        </header>
+        {alert}
+        <fieldset className="panel narrow transactions" disabled={loading || busy}>
+          {expense ? (
+            <ExpenseRow row={expense} act={act} evidence={evidence} />
+          ) : sales ? (
+            <>
+              <h2>Pending changes · {requests.length}</h2>
+              {!requests.length && <p>No changes awaiting approval.</p>}
+              {requests.map((r) => (
+                <div className="transaction-body" key={r.id}>
+                  <strong>{r.cashier}</strong>
+                  <small>{date(r.posted_at)}</small>
+                  <Lines bill={r} />
+                  <button className="primary" onClick={() => act('approve_price', { id: r.id })}>
+                    Approve this bill
+                  </button>
+                </div>
+              ))}
+              <Limit key={policy.limit_cents} policy={policy} act={act} />
+            </>
+          ) : (
+            <Categories policy={policy} act={act} />
+          )}
+        </fieldset>
+      </>
+    )
+  const rows = salesRows.filter((x) => !day || salonDay(new Date(x.posted_at)) === day)
+  const costs = paid.filter((x) => !day || x.paid_on === day)
+  const totals = expenseTotals(costs)
+  const amount = (n: number) => formatLkr(n).slice(4)
+  const tools = (
+    <div className="catalog-actions">
+      <button onClick={() => change(day ? '' : salonDay())}>{day ? 'All dates' : 'Today'}</button>
+      <button disabled={loading} onClick={reload} aria-label="Refresh">
+        <RefreshCw size={16} />
+      </button>
+    </div>
+  )
   return (
     <>
       <header>
-        <h1>{sales ? 'Bills & payments' : 'Expenses'}</h1>
-        <button disabled={busy || loading} onClick={() => refresh((n) => n + 1)}>
-          <RefreshCw size={16} /> Refresh
-        </button>
+        <h1>{title}</h1>
+        <div className="catalog-actions">
+          <DateField day={day} change={change} />
+          <button
+            className="primary"
+            disabled={!policy}
+            onClick={() => open(sales ? 'manage' : 'new')}
+          >
+            {sales ? (
+              'Price approvals · ' + requests.length
+            ) : (
+              <>
+                <Plus size={16} />
+                Add expense
+              </>
+            )}
+          </button>
+        </div>
       </header>
-      {message && <p role="alert">{message}</p>}
-      {loading && <p role="status">Loading transactions…</p>}
-      {policy && (
-        <fieldset className="editor transactions" disabled={busy || loading}>
+      {alert}
+      {!policy ? (
+        loading && <p role="status">Loading transactions…</p>
+      ) : sales ? (
+        <section className="panel records" aria-busy={loading}>
+          <div className="record-tools">
+            <Find
+              value={query}
+              change={input}
+              placeholder="Search bill number, customer, cashier or item"
+            />
+            {tools}
+          </div>
+          <Grid
+            columns={['Bill', 'Customer', 'Payment', 'Amount (LKR)', 'Status']}
+            widths=".85fr 1.25fr 1fr 1fr 1fr"
+            empty={!rows.length ? 'No matching bills.' : ''}
+          >
+            {rows.map((r) => (
+              <Row open={() => open(r.id)} key={r.id}>
+                <b>
+                  #FS-{r.number}
+                  {!day && <small>{dateLabel(salonDay(new Date(r.posted_at)))}</small>}
+                </b>
+                <span>{r.customer ?? 'Walk-in'}</span>
+                <span>Cash</span>
+                <span>{amount(r.total_cents)}</span>
+                <Badge label="Paid" />
+              </Row>
+            ))}
+          </Grid>
+        </section>
+      ) : (
+        <div className="page-pair">
           <section className="panel">
-            {sales ? (
-              <>
-                <div className="catalog-bar">
-                  <h2>Cash receipts</h2>
-                  <form
-                    className="transaction-search"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      find(query.trim())
-                    }}
-                  >
-                    <input
-                      type="search"
-                      aria-label="Search bills"
-                      placeholder="Number, cashier, item or date"
-                      value={query}
-                      onChange={(e) => {
-                        input(e.target.value)
-                        if (!e.target.value) find('')
-                      }}
-                    />
-                    <button>Search</button>
-                  </form>
-                </div>
-                {!salesRows.length && <p>{search ? 'No matching bills.' : 'No cash sales yet.'}</p>}
-                {salesRows.map((r) => (
-                  <details key={r.id}>
-                    <summary>
-                      <strong>#{r.number}</strong> · {r.cashier} · {date(r.posted_at)}{' '}
-                      <b>{formatLkr(r.total_cents)}</b>
-                    </summary>
-                    <div className="transaction-body">
-                      <h2>Paid in cash · Receipt #{r.number}</h2>
-                      <Lines bill={r} />
-                      <div className="movement">
-                        Tendered <strong>{formatLkr(r.tendered_cents)}</strong>
-                      </div>
-                      <div className="movement">
-                        Change <strong>{formatLkr(r.change_cents)}</strong>
-                      </div>
-                    </div>
-                  </details>
-                ))}
-              </>
-            ) : (
-              <>
-                <h2>Paid expenses</h2>
-                {!paid.length && <p>No expenses yet.</p>}
-                {paid.map((x) => (
-                  <ExpenseRow key={x.id} row={x} act={act} evidence={evidence} />
-                ))}
-              </>
-            )}
+            <div className="record-tools">
+              <h2>Expenses recorded</h2>
+              {tools}
+            </div>
+            <Grid
+              columns={['Category', 'Method', 'Amount (LKR)', 'Added by']}
+              widths="1.4fr 1fr 1fr .9fr"
+              empty={!costs.length ? 'No expenses recorded.' : ''}
+            >
+              {costs.map((x) => (
+                <Row key={x.id} open={() => open(x.id)}>
+                  <b>
+                    {x.category}
+                    {!day && <small>{dateLabel(x.paid_on)}</small>}
+                    {x.reversal_reason && <small>Reversed</small>}
+                  </b>
+                  <span>{x.source === 'drawer' ? 'Cash' : 'Bank transfer'}</span>
+                  <span>
+                    {x.reversal_reason ? <s>{amount(x.amount_cents)}</s> : amount(x.amount_cents)}
+                  </span>
+                  <span>{x.actor}</span>
+                </Row>
+              ))}
+            </Grid>
+            <div className="stat total">
+              Total
+              <b>
+                <small>LKR</small> {amount(totals.total)}
+              </b>
+            </div>
           </section>
           <section className="panel">
-            {sales ? (
-              <>
-                <h2>Price approvals · {requests.length}</h2>
-                {!requests.length && <p>No changes awaiting approval.</p>}
-                {requests.map((r) => (
-                  <div className="transaction-body" key={r.id}>
-                    <strong>{r.cashier}</strong>
-                    <small>{date(r.posted_at)}</small>
-                    <Lines bill={r} />
-                    <button className="primary" onClick={() => act('approve_price', { id: r.id })}>
-                      Approve this bill
-                    </button>
-                  </div>
-                ))}
-                <Limit key={policy.limit_cents} policy={policy} act={act} />
-              </>
-            ) : (
-              <Categories policy={policy} act={act} />
-            )}
+            <h2>Paid from</h2>
+            <div className="stat">
+              Cash<strong>{amount(totals.cash)}</strong>
+            </div>
+            <div className="stat">
+              Bank transfer<strong>{amount(totals.bank)}</strong>
+            </div>
+            <div className="stat total">
+              Total<strong>{formatLkr(totals.total)}</strong>
+            </div>
+            <button onClick={cash}>
+              <Landmark size={17} />
+              View cash &amp; bank
+            </button>
+            <button style={{ marginTop: 12 }} onClick={() => open('manage')}>
+              Manage categories
+            </button>
           </section>
-        </fieldset>
+        </div>
       )}
     </>
   )
@@ -230,8 +368,11 @@ function Lines({ bill }: { bill: Approval | Receipt }) {
           <strong>{formatLkr(l.quantity * l.unit_cents)}</strong>
         </div>
       ))}
-      <div className="movement">
-        Total <strong>{formatLkr(bill.total_cents)}</strong>
+      <div className="stat total">
+        Total{' '}
+        <b>
+          <small>LKR</small> {formatLkr(bill.total_cents).slice(4)}
+        </b>
       </div>
     </>
   )
@@ -310,7 +451,7 @@ function ExpenseRow({
 }) {
   const [reason, explain] = useState('')
   return (
-    <details>
+    <details open>
       <summary>
         {row.paid_on} · {row.category} · {row.source} <b>{formatLkr(row.amount_cents)}</b>
         <small>

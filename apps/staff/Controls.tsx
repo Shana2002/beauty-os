@@ -83,7 +83,15 @@ export const s = StyleSheet.create({
   split: { flex: 1, flexDirection: 'row' },
   browse: { flex: 1, padding: 16, gap: 10 },
   bill: { flex: 1, padding: 16, gap: 10, backgroundColor: '#fff' },
-  side: { flex: 0, width: '36%', minWidth: 292, borderLeftWidth: 1, borderColor: '#eee4e8' },
+  side: {
+    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    width: '36%',
+    minWidth: 312,
+    borderLeftWidth: 1,
+    borderColor: '#eee4e8',
+  },
   filters: { flexDirection: 'row', borderRadius: 12, backgroundColor: '#f2edef', padding: 4 },
   filter: {
     minHeight: 42,

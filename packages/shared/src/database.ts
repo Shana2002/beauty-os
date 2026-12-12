@@ -5,10 +5,14 @@ export type Database = {
     Tables: Record<never, never>
     Views: Record<never, never>
     Functions: {
+      book_visit: { Args: { request_key: string, visit: Json }, Returns: string }
       catalog_snapshot: { Args: never, Returns: Json }
       checkout_action: { Args: { request_key: string, action: string, payload: Json }, Returns: string }
       checkout_settings: { Args: never, Returns: Json }
+      customer_visits: { Args: { customer_id: string }, Returns: Json }
+      day_schedule: { Args: { day: string }, Returns: Json }
       drawer_status: { Args: never, Returns: Json }
+      find_customers: { Args: { search: string, mode: string }, Returns: Json }
       import_catalog: { Args: { request_key: string, items: Json }, Returns: string }
       invite_target: { Args: { employee: string }, Returns: string }
       issue_invoice: { Args: { request_key: string, payload: Json }, Returns: Json }
@@ -22,9 +26,12 @@ export type Database = {
       record_stock: { Args: { request_key: string, movement: Json }, Returns: string }
       request_price: { Args: { request_key: string, bill: Json }, Returns: string }
       save_catalog_item: { Args: { request_key: string, item: Json }, Returns: string }
+      save_customer: { Args: { request_key: string, profile: Json }, Returns: string }
       save_employee: { Args: { request_key: string, profile: Json }, Returns: string }
+      set_availability: { Args: { request_key: string, entry: Json }, Returns: string }
       stock_history: { Args: { item_id: string }, Returns: Json }
       transaction_history: { Args: { kind: string, search: string }, Returns: Json }
+      visit_action: { Args: { request_key: string, change: Json }, Returns: string }
     }
     Enums: Record<never, never>
     CompositeTypes: Record<never, never>

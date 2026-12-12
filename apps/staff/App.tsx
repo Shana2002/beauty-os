@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   AppState,
+  Alert,
+  Modal,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -20,11 +22,18 @@ import {
   signIn,
   timeLabel,
   type Member,
+  type Customer,
+  type BillCustomer,
   type Client,
   type DraftLine,
 } from '@flash/shared'
+import { ReceiptText, CalendarDays, Users, Wallet, Banknote, Zap } from 'lucide-react-native'
+import { Avatar, u } from './Layout'
+import { maskMobile } from '@flash/shared'
 import { Cash, NewBill } from './Till'
 import { TodaySales } from './Payment'
+import { Calendar } from './Calendar'
+import { Customers } from './Customers'
 import { Expenses } from './Expenses'
 import { useNetworkState } from 'expo-network'
 import { ConnectionError } from '@flash/shared'
@@ -63,6 +72,22 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   const [account, setAccount] = useState<Member>()
   const [screen, select] = useState('Today')
   const [draft, update] = useState<DraftLine[]>([])
+  const [customer, link] = useState<BillCustomer>()
+  const [booking, book] = useState<Customer>()
+  const [billKey, resetBill] = useState(0)
+  const hasDraft = !!draft.length || !!customer
+  const occupied = useRef(false)
+  occupied.current = hasDraft
+  function openBill(next: { customer: BillCustomer; lines: DraftLine[] }) {
+    if (occupied.current) {
+      Alert.alert('Bill already open', 'Finish or clear the current bill first.')
+      return
+    }
+    link(next.customer)
+    update(next.lines)
+    resetBill((k) => k + 1)
+    select('New bill')
+  }
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -143,24 +168,51 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       subscription.remove()
     }
   }, [account, client, network.isConnected, network.isInternetReachable])
+  const [profile, toggle] = useState(false)
   const nav = (
     <View style={wide ? s.rail : s.tabs}>
-      {wide && <Text style={s.logo}>ϟ FLASH</Text>}
-      {menu.map((label) => (
+      {wide && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+          <Zap color="#ffe1f1" size={23} />
+          <Text style={s.logo}> FLASH</Text>
+        </View>
+      )}
+      {menu.map((label, i) => {
+        const Icon = [ReceiptText, CalendarDays, Users, Wallet, Banknote][i]
+        const active = screen === label
+        return (
+          <Pressable
+            key={label}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => select(label)}
+            style={s.tab}
+          >
+            <View
+              style={[
+                { paddingHorizontal: 16, paddingVertical: 6, borderRadius: 24 },
+                active && s.focus,
+              ]}
+            >
+              <Icon size={21} color={active ? '#381c2e' : wide ? '#f7dce9' : '#70616b'} />
+            </View>
+            <Text style={[s.link, wide && s.light, active && !wide && s.chosen]}>{label}</Text>
+          </Pressable>
+        )
+      })}
+      {wide && account && (
         <Pressable
-          key={label}
-          accessibilityRole="tab"
-          accessibilityState={{
-            selected: label === screen,
-            disabled: label === 'Customers',
-          }}
-          disabled={label === 'Customers'}
-          onPress={() => select(label)}
-          style={[s.tab, label === screen && s.focus, label === 'Customers' && s.dim]}
+          accessibilityRole="button"
+          accessibilityLabel="Account and receipts"
+          onPress={() => toggle(true)}
+          style={{ marginTop: 'auto', alignItems: 'center', gap: 6 }}
         >
-          <Text style={[s.link, wide && s.light, label === screen && s.chosen]}>{label}</Text>
+          <Avatar name={account.name} />
+          <Text numberOfLines={1} style={[s.link, s.light]}>
+            {account.name.split(' ')[0]}
+          </Text>
         </Pressable>
-      ))}
+      )}
     </View>
   )
   return (
@@ -223,6 +275,10 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           {wide && nav}
           <View style={screen === 'New bill' ? s.full : { display: 'none' }}>
             <NewBill
+              key={billKey}
+              chooseCustomer={link}
+              customer={customer}
+              unlink={() => link(undefined)}
               client={client!}
               offline={offline}
               account={account}
@@ -234,27 +290,47 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           <View style={screen === 'Expenses' ? s.full : { display: 'none' }}>
             <Expenses client={client!} offline={offline} visible={screen === 'Expenses'} />
           </View>
-          {screen === 'New bill' || screen === 'Expenses' ? null : screen === 'Cash' ? (
+          {screen === 'Customers' ? (
+            <Customers
+              client={client!}
+              offline={offline}
+              onBook={(c) => {
+                book(c)
+                select('Today')
+              }}
+              onBill={(c) =>
+                openBill({
+                  customer: { name: c.name, customer_id: c.id, mobile_hint: maskMobile(c.mobile) },
+                  lines: [],
+                })
+              }
+            />
+          ) : screen === 'New bill' || screen === 'Expenses' ? null : screen === 'Cash' ? (
             <Cash client={client!} offline={offline} />
           ) : (
+            <Calendar
+              profile={() => toggle(true)}
+              account={account.name}
+              client={client!}
+              offline={offline}
+              hasDraft={hasDraft}
+              initial={booking}
+              consumed={() => book(undefined)}
+              openBill={openBill}
+            />
+          )}
+          <Modal
+            visible={profile && !covered}
+            animationType="slide"
+            onRequestClose={() => toggle(false)}
+          >
             <ScrollView contentContainerStyle={s.body}>
-              <Text style={s.muted}>Kochchikade</Text>
-              <Text style={s.h1}>Today</Text>
-              <View style={s.actions}>
-                <Pressable
-                  accessibilityRole="button"
-                  style={s.primary}
-                  onPress={() => select('New bill')}
-                >
-                  <Text style={s.white}>
-                    {draft.length ? 'Continue walk-in bill' : '+ New bill'}
-                  </Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" style={s.tab} onPress={() => select('Cash')}>
-                  <Text style={s.chosen}>Cash drawer</Text>
+              <View style={u.inline}>
+                <Text style={[s.h1, s.full]}>Account</Text>
+                <Pressable style={s.tab} onPress={() => toggle(false)}>
+                  <Text style={s.chosen}>Close</Text>
                 </Pressable>
               </View>
-              <TodaySales client={client!} />
               <View style={s.panel}>
                 <View style={s.identity}>
                   <Text style={s.initials}>{initials(account.name)}</Text>
@@ -278,8 +354,9 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                   <Text style={s.chosen}>Sign out</Text>
                 </Pressable>
               </View>
+              <TodaySales client={client!} />
             </ScrollView>
-          )}
+          </Modal>
           {!wide && nav}
         </View>
       )}
@@ -358,7 +435,7 @@ const s = StyleSheet.create({
     marginTop: 12,
   },
   tabs: { backgroundColor: 'white', flexDirection: 'row', paddingVertical: 8 },
-  rail: { width: 116, backgroundColor: '#351a2e', padding: 10, gap: 8 },
+  rail: { width: 100, backgroundColor: '#351a2e', padding: 10, gap: 8 },
   logo: {
     color: '#fff',
     fontWeight: '800',
@@ -376,7 +453,7 @@ const s = StyleSheet.create({
     borderRadius: 10,
   },
   focus: { backgroundColor: '#f7dce9' },
-  link: { fontSize: 12, color: '#6e606c' },
+  link: { fontSize: 11, color: '#6e606c' },
   light: { color: '#e9d7df' },
   chosen: { color: '#792447', fontWeight: '700' },
 })

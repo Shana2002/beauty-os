@@ -29,6 +29,8 @@ import {
   type Member,
   type Profile,
 } from '@flash/shared'
+import { AppointmentsPage } from './Appointments'
+import { CustomersPage } from './Customers'
 import { Transactions } from './Transactions'
 import { Brand } from './main'
 import { CatalogPage, CashPage } from './Catalog'
@@ -92,6 +94,8 @@ export function Workspace({ me, client, logout }: Props) {
               disabled={
                 ![
                   'Overview',
+                  'Appointments',
+                  'Customers',
                   'Employees',
                   'Catalog',
                   'Cash & bank',
@@ -124,8 +128,13 @@ export function Workspace({ me, client, logout }: Props) {
         </div>
       </aside>
       <main>
-        {section === 'Bills & payments' || section === 'Expenses' ? (
+        {section === 'Appointments' ? (
+          <AppointmentsPage client={client} />
+        ) : section === 'Customers' ? (
+          <CustomersPage client={client} />
+        ) : section === 'Bills & payments' || section === 'Expenses' ? (
           <Transactions
+            cash={() => go('Cash & bank')}
             key={section}
             client={client}
             kind={section === 'Expenses' ? 'expenses' : 'bills'}

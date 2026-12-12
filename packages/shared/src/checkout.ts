@@ -1,11 +1,24 @@
 import { z } from 'zod'
+import type { BillCustomer } from './visits.ts'
 import type { Client } from './index.ts'
 import { unitPrice, type DraftLine } from './catalog.ts'
 
-export function billVersion(lines: DraftLine[], session_id: string, version: string) {
+export function billVersion(
+  lines: DraftLine[],
+  session_id: string,
+  version: string,
+  customer?: BillCustomer,
+) {
   return {
     version,
     session_id,
+    ...(customer
+      ? {
+          customer_id: customer.customer_id,
+          appointment_id: customer.appointment_id,
+          bill_id: customer.bill_id,
+        }
+      : {}),
     lines: lines.map((line) => ({
       item_id: line.item.id,
       list_cents: line.item.price_cents,
@@ -37,6 +50,7 @@ const summary = z.object({
   posted_at: z.string(),
 })
 export const receipt = summary.extend({
+  customer: z.string().nullable().optional(),
   number: z.int(),
   tendered_cents: z.int(),
   change_cents: z.int(),
@@ -55,6 +69,7 @@ export const expenseEntry = z.object({
   category: z.string(),
   source: z.enum(['drawer', 'bank']),
   paid_on: z.string(),
+  posted_at: z.string().optional(),
   note: z.string().nullable(),
   actor: z.string(),
   evidence: z.string().nullable(),
