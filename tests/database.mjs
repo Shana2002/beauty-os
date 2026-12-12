@@ -87,6 +87,58 @@ try {
     .sort())
     sql('-f', 'supabase/migrations/' + f)
   sql('-f', 'tests/access.sql')
+  sql('-f', 'tests/phase2.sql')
+  // Move the synthetic open session to an earlier business day, then run
+  // two independent connections against a fresh opening for today.
+  sql(
+    '-c',
+    'update salon.drawer_sessions set closed_at=now(),accepted_cents=opening_cents,business_date=business_date-2 where closed_at is null',
+  )
+  const raceFile = join(dir, 'open.sql')
+  writeFileSync(
+    raceFile,
+    `
+    begin;
+    set local role authenticated;
+    set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';
+    do $$ begin
+      perform public.open_drawer(gen_random_uuid(),'{"opening_cents":490000}');
+      perform pg_sleep(0.3);
+    exception when sqlstate '55000' then null;
+    end $$;
+    commit;`,
+  )
+  function device() {
+    return new Promise((resolve, reject) => {
+      const child = spawn(
+        join(bin, 'psql'),
+        [
+          '-X',
+          '-q',
+          '-h',
+          '127.0.0.1',
+          '-p',
+          port,
+          '-U',
+          'postgres',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-f',
+          raceFile,
+        ],
+        { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: password } },
+      )
+      child.on('error', reject)
+      child.on('exit', resolve)
+    })
+  }
+  assert.deepEqual(await Promise.all([device(), device()]), [0, 0])
+  assert.equal(
+    sql('-c', 'select count(*) from salon.drawer_sessions where closed_at is null').trim(),
+    '1',
+  )
+  console.log('Concurrent drawer opening passed.')
+  console.log('Catalog, stock and drawer checks passed.')
   console.log('Database access, storage, invitation, replay and revocation tests passed.')
   const rows = sql(
     '-c',

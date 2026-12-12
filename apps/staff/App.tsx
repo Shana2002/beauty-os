@@ -21,7 +21,9 @@ import {
   timeLabel,
   type Member,
   type Client,
+  type DraftLine,
 } from '@flash/shared'
+import { Cash, NewBill } from './Till'
 
 declare const process: { env: Record<string, string | undefined> }
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
@@ -51,6 +53,8 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   const wide = useWindowDimensions().width >= 760
   const [client] = useState<Client | null>(createStaffClient)
   const [account, setAccount] = useState<Member>()
+  const [screen, select] = useState('Today')
+  const [draft, update] = useState<DraftLine[]>([])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -128,11 +132,19 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
         <Pressable
           key={label}
           accessibilityRole="tab"
-          accessibilityState={{ selected: label === 'Today', disabled: label !== 'Today' }}
-          disabled={label !== 'Today'}
-          style={[s.tab, label === 'Today' && s.focus]}
+          accessibilityState={{
+            selected: label === screen,
+            disabled: label === 'Customers' || label === 'Expenses',
+          }}
+          disabled={label === 'Customers' || label === 'Expenses'}
+          onPress={() => select(label)}
+          style={[
+            s.tab,
+            label === screen && s.focus,
+            (label === 'Expenses' || label === 'Customers') && s.dim,
+          ]}
         >
-          <Text style={[s.link, wide && s.light, label === 'Today' && s.chosen]}>{label}</Text>
+          <Text style={[s.link, wide && s.light, label === screen && s.chosen]}>{label}</Text>
         </Pressable>
       ))}
     </View>
@@ -191,33 +203,53 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       ) : (
         <View style={[s.full, wide && s.horizontal]}>
           {wide && nav}
-          <ScrollView contentContainerStyle={s.body}>
-            <Text style={s.muted}>Kochchikade</Text>
-            <Text style={s.h1}>Today</Text>
-            <View style={s.panel}>
-              <View style={s.identity}>
-                <Text style={s.initials}>{initials(account.name)}</Text>
-                <View style={s.full}>
-                  <Text style={s.name}>{account.name}</Text>
-                  <Text style={s.muted}>{account.job}</Text>
-                </View>
+          {screen === 'New bill' ? (
+            <NewBill client={client!} account={account} wide={wide} lines={draft} update={update} />
+          ) : screen === 'Cash' ? (
+            <Cash client={client!} />
+          ) : (
+            <ScrollView contentContainerStyle={s.body}>
+              <Text style={s.muted}>Kochchikade</Text>
+              <Text style={s.h1}>Today</Text>
+              <View style={s.actions}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={s.primary}
+                  onPress={() => select('New bill')}
+                >
+                  <Text style={s.white}>
+                    {draft.length ? 'Continue walk-in bill' : '+ New bill'}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={s.tab} onPress={() => select('Cash')}>
+                  <Text style={s.chosen}>Cash drawer</Text>
+                </Pressable>
               </View>
-              <Text style={s.label}>Typical shift</Text>
-              <Text style={s.name}>
-                {timeLabel(account.start)} – {timeLabel(account.end)}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => leave('Sign in with your own account.')}
-                style={s.primary}
-              >
-                <Text style={s.white}>Switch account</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => leave()} style={s.tab}>
-                <Text style={s.chosen}>Sign out</Text>
-              </Pressable>
-            </View>
-          </ScrollView>
+              <View style={s.panel}>
+                <View style={s.identity}>
+                  <Text style={s.initials}>{initials(account.name)}</Text>
+                  <View style={s.full}>
+                    <Text style={s.name}>{account.name}</Text>
+                    <Text style={s.muted}>{account.job}</Text>
+                  </View>
+                </View>
+                <Text style={s.label}>Typical shift</Text>
+                <Text style={s.name}>
+                  {timeLabel(account.start)} – {timeLabel(account.end)}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => leave('Sign in with your own account.')}
+                  style={s.primary}
+                >
+                  <Text style={s.white}>Switch account</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => leave()} style={s.tab}>
+                  <Text style={s.chosen}>Sign out</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          )}
           {!wide && nav}
         </View>
       )}
@@ -232,6 +264,7 @@ const s = StyleSheet.create({
     paddingBottom: 32,
   },
   full: { flex: 1 },
+  actions: { maxWidth: 520 },
   horizontal: { flexDirection: 'row' },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
   card: {

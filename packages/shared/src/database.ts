@@ -5,11 +5,18 @@ export type Database = {
     Tables: Record<never, never>
     Views: Record<never, never>
     Functions: {
+      catalog_snapshot: { Args: never, Returns: Json }
+      drawer_status: { Args: never, Returns: Json }
+      import_catalog: { Args: { request_key: string, items: Json }, Returns: string }
       invite_target: { Args: { employee: string }, Returns: string }
       list_employees: { Args: never, Returns: Json }
       my_access: { Args: never, Returns: Json }
+      open_drawer: { Args: { request_key: string, opening: Json }, Returns: string }
       owner_summary: { Args: never, Returns: Json }
+      record_stock: { Args: { request_key: string, movement: Json }, Returns: string }
+      save_catalog_item: { Args: { request_key: string, item: Json }, Returns: string }
       save_employee: { Args: { request_key: string, profile: Json }, Returns: string }
+      stock_history: { Args: { item_id: string }, Returns: Json }
     }
     Enums: Record<never, never>
     CompositeTypes: Record<never, never>

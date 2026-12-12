@@ -30,6 +30,7 @@ import {
   type Profile,
 } from '@flash/shared'
 import { Brand } from './main'
+import { CatalogPage, CashPage } from './Catalog'
 
 const links = [
   ['Overview', LayoutGrid],
@@ -87,7 +88,7 @@ export function Workspace({ me, client, logout }: Props) {
           {links.map(([name, Icon]) => (
             <button
               key={name}
-              disabled={name !== 'Overview' && name !== 'Employees'}
+              disabled={!['Overview', 'Employees', 'Catalog', 'Cash & bank'].includes(name)}
               aria-current={section === name ? 'page' : undefined}
               onClick={() => go(name)}
             >
@@ -113,7 +114,11 @@ export function Workspace({ me, client, logout }: Props) {
         </div>
       </aside>
       <main>
-        {section === 'Overview' ? (
+        {section === 'Catalog' ? (
+          <CatalogPage client={client} />
+        ) : section === 'Cash & bank' ? (
+          <CashPage client={client} />
+        ) : section === 'Overview' ? (
           <>
             <header>
               <h1>Overview</h1>

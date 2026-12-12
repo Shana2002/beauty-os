@@ -1,16 +1,37 @@
 # Flash Salon Studio
 
-Phase 1 provides an Expo Android staff app, a Vite admin portal and a shared Supabase access layer. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [employee screens](Flash-Salon-UI.pdf#page=98). Overview shows live access counts. Today shows the signed-in employee and their usual hours. Later modules stay disabled until their workflows exist.
+Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
 
 ## Run locally
 
-Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. From the workspace root run `pnpm install --frozen-lockfile`, then `supabase start`. New local projects apply the migration in `supabase/migrations`. For an existing local stack, apply pending migrations with `supabase migration up --local`.
+Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. From the workspace root run `pnpm install --frozen-lockfile`, then `supabase start`. New local projects apply the migrations in `supabase/migrations`. For an existing local stack, apply pending migrations with `supabase migration up --local`.
 
 1. Use `supabase status` to locate Studio, the local email inbox, the API URL and the publishable key. Set the publishable key in `apps/admin/.env` and `apps/staff/.env`. If either file is missing, copy the adjacent `.env.example` to `.env`. Android emulators reach the host at `10.0.2.2`. On a physical device use a reachable development URL.
 2. In the Studio SQL editor, replace the sample address in [bootstrap.sql](supabase/bootstrap.sql) and run it once. This reserves the first owner profile. Keep the real address out of source control. Skip this step if the project already has an owner.
 3. Start `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff` in separate terminals. Open `http://localhost:5173` and use the Expo terminal to launch Android.
 4. In Studio, open **Authentication → Users → Invite user** and invite the reserved address. Open the invitation in the local inbox on the same computer as the admin app. Set a password of at least 12 characters, sign in as the owner, scan the TOTP setup code with an authenticator and verify. In Employees choose Invite employee. Choose **No login** to keep someone on the roster without an Auth account, or choose **Staff** and enter their email.
 5. For local testing use the local inbox to open the invitation. The admin site's `/welcome` page lets the employee set their password. Staff then sign in on Android. Admins sign in on the web and enroll in MFA.
+
+## Try Phase 2 in development
+
+Apply the [catalog and drawer migration](supabase/migrations/20261212163453_catalog_and_drawer.sql) to the development database before using the new screens. Start with a test database for drawer opening. **The app cannot close a drawer until Phase 6.** An open session blocks additional openings, including the next day.
+
+1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
+2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
+3. Open the counted product again and choose **Manage stock & history** to receive units or record a signed adjustment with a reason. Clear **Active at checkout** to retire an item and keep its history.
+4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out. Payments come in Phase 3.
+5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
+
+### Import format
+
+Paste a JSON array or select a JSON file with up to 500 items. Each code must be unique after trimming and uppercasing. Use integer cents for prices, minutes for services and a low-stock threshold for products. The import ignores activation and unit counts. Review these separately in the editor.
+
+```json
+[
+  {"kind":"service","code":"SVC-WASH","name":"Wash & blow-dry","category":"Cuts & styling","price_cents":180000,"duration_min":30},
+  {"kind":"product","code":"PRD-OIL","name":"FLASH Hair Oil","category":"Hair care","price_cents":180000,"low_stock":3}
+]
+```
 
 ## Environments
 
@@ -31,15 +52,15 @@ Test the migrations in staging before production. After checking the selected pr
 
 - In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**. The local config does not control this hosted setting. The database separately rejects Auth users without a matching active reservation and rejects unconfirmed, uninvited registrations at commit.
 - In the email provider settings, enable leaked-password protection if the project plan supports it. In **URL Configuration**, set the site URL to the actual admin origin and allow its `/welcome` URL. For a development browser on the same computer use `http://localhost:5173` and `http://localhost:5173/welcome`. Remote recipients need a reachable HTTPS admin site.
-- The five public API functions execute as the caller. Only private implementations elevate privileges. The four private tables intentionally have no client policies. Direct access is denied and all app access goes through the checked functions.
+- Public API functions execute as the caller. Only private implementations elevate privileges. The private tables intentionally have no client policies. Direct access is denied and all app access goes through the checked functions.
 
 ## Check the implementation
 
 | Command | Scope |
 | --- | --- |
 | `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | Validation, LKR, authentication and invitation routing |
-| `pnpm test:db` | Starts a disposable PostgreSQL cluster on loopback, applies the migration and checks permissions, sessions, storage, atomicity and replay behavior |
+| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices and stock limits |
+| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock and concurrent drawer opening |
 | `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
 | `pnpm build` | Admin production build in `apps/admin/dist` |
 | `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |
