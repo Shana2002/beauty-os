@@ -6,17 +6,25 @@ export type Database = {
     Views: Record<never, never>
     Functions: {
       catalog_snapshot: { Args: never, Returns: Json }
+      checkout_action: { Args: { request_key: string, action: string, payload: Json }, Returns: string }
+      checkout_settings: { Args: never, Returns: Json }
       drawer_status: { Args: never, Returns: Json }
       import_catalog: { Args: { request_key: string, items: Json }, Returns: string }
       invite_target: { Args: { employee: string }, Returns: string }
+      issue_invoice: { Args: { request_key: string, payload: Json }, Returns: Json }
       list_employees: { Args: never, Returns: Json }
       my_access: { Args: never, Returns: Json }
       open_drawer: { Args: { request_key: string, opening: Json }, Returns: string }
       owner_summary: { Args: never, Returns: Json }
+      posting_result: { Args: { request_key: string, operation: string, payload: Json }, Returns: Json }
+      price_queue: { Args: never, Returns: Json }
+      record_expense: { Args: { request_key: string, payload: Json }, Returns: Json }
       record_stock: { Args: { request_key: string, movement: Json }, Returns: string }
+      request_price: { Args: { request_key: string, bill: Json }, Returns: string }
       save_catalog_item: { Args: { request_key: string, item: Json }, Returns: string }
       save_employee: { Args: { request_key: string, profile: Json }, Returns: string }
       stock_history: { Args: { item_id: string }, Returns: Json }
+      transaction_history: { Args: { kind: string, search: string }, Returns: Json }
     }
     Enums: Record<never, never>
     CompositeTypes: Record<never, never>

@@ -9,15 +9,19 @@
     "export:android": "expo export --platform android"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.120.0",
     "@flash/shared": "workspace:*",
-    "react": "19.3.0",
+    "@supabase/supabase-js": "2.120.0",
     "expo": "58.1.1",
+    "expo-crypto": "58.0.9",
+    "expo-document-picker": "58.0.5",
+    "expo-file-system": "58.0.16",
+    "expo-network": "58.0.6",
+    "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-url-polyfill": "4.0.0"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "@types/react": "19.3.3"
+    "@types/react": "19.3.3",
+    "typescript": "5.9.3"
   }
 }

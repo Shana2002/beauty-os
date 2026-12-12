@@ -24,6 +24,10 @@ import {
   type DraftLine,
 } from '@flash/shared'
 import { Cash, NewBill } from './Till'
+import { TodaySales } from './Payment'
+import { Expenses } from './Expenses'
+import { useNetworkState } from 'expo-network'
+import { ConnectionError } from '@flash/shared'
 
 declare const process: { env: Record<string, string | undefined> }
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
@@ -50,6 +54,10 @@ export default function App() {
 }
 
 function Session({ notice, close }: { notice: string; close: (note: string) => void }) {
+  const network = useNetworkState()
+  const [unreachable, markOffline] = useState(false)
+  const offline =
+    unreachable || network.isConnected === false || network.isInternetReachable === false
   const wide = useWindowDimensions().width >= 760
   const [client] = useState<Client | null>(createStaffClient)
   const [account, setAccount] = useState<Member>()
@@ -92,20 +100,29 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   }
   useEffect(() => {
     if (!client || !account) return
+    let active = true
     let checking = false
     async function check() {
       if (!client || checking || closed.current) return
       checking = true
       try {
         const current = await readAccess(client)
+        if (!active) return
         if (current.role !== 'staff' || current.id !== account?.id) throw Error()
+        markOffline(false)
         if (AppState.currentState === 'active') cover(false)
-      } catch {
+      } catch (error) {
+        if (!active) return
+        if (error instanceof ConnectionError) {
+          markOffline(true)
+          return
+        }
         leave('Session ended. Sign in again.')
       } finally {
         checking = false
       }
     }
+    void check()
     const timer = setInterval(() => {
       if (expired()) leave('Locked after inactivity. Sign in again.')
     }, 1000)
@@ -120,11 +137,12 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       }
     })
     return () => {
+      active = false
       clearInterval(timer)
       clearInterval(refresh)
       subscription.remove()
     }
-  }, [account, client])
+  }, [account, client, network.isConnected, network.isInternetReachable])
   const nav = (
     <View style={wide ? s.rail : s.tabs}>
       {wide && <Text style={s.logo}>ϟ FLASH</Text>}
@@ -134,15 +152,11 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           accessibilityRole="tab"
           accessibilityState={{
             selected: label === screen,
-            disabled: label === 'Customers' || label === 'Expenses',
+            disabled: label === 'Customers',
           }}
-          disabled={label === 'Customers' || label === 'Expenses'}
+          disabled={label === 'Customers'}
           onPress={() => select(label)}
-          style={[
-            s.tab,
-            label === screen && s.focus,
-            (label === 'Expenses' || label === 'Customers') && s.dim,
-          ]}
+          style={[s.tab, label === screen && s.focus, label === 'Customers' && s.dim]}
         >
           <Text style={[s.link, wide && s.light, label === screen && s.chosen]}>{label}</Text>
         </Pressable>
@@ -152,11 +166,15 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   return (
     <KeyboardAvoidingView behavior="height" style={s.root} onTouchStart={touch}>
       <StatusBar barStyle="dark-content" />
-      {covered ? (
+      {covered && (
         <View style={s.center}>
-          <Text>Checking access…</Text>
+          <Text>{offline ? 'Reconnect to verify access.' : 'Checking access…'}</Text>
         </View>
-      ) : !account ? (
+      )}
+      {account && offline && !covered && (
+        <Text style={s.feedback}>Offline · Draft kept in memory. Reconnect to post.</Text>
+      )}
+      {!account ? (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.center}>
           <View style={s.card}>
             <Text style={s.brand}>ϟ FLASH</Text>
@@ -201,12 +219,23 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           </View>
         </ScrollView>
       ) : (
-        <View style={[s.full, wide && s.horizontal]}>
+        <View style={[s.full, wide && s.horizontal, covered && { display: 'none' }]}>
           {wide && nav}
-          {screen === 'New bill' ? (
-            <NewBill client={client!} account={account} wide={wide} lines={draft} update={update} />
-          ) : screen === 'Cash' ? (
-            <Cash client={client!} />
+          <View style={screen === 'New bill' ? s.full : { display: 'none' }}>
+            <NewBill
+              client={client!}
+              offline={offline}
+              account={account}
+              wide={wide}
+              lines={draft}
+              update={update}
+            />
+          </View>
+          <View style={screen === 'Expenses' ? s.full : { display: 'none' }}>
+            <Expenses client={client!} offline={offline} visible={screen === 'Expenses'} />
+          </View>
+          {screen === 'New bill' || screen === 'Expenses' ? null : screen === 'Cash' ? (
+            <Cash client={client!} offline={offline} />
           ) : (
             <ScrollView contentContainerStyle={s.body}>
               <Text style={s.muted}>Kochchikade</Text>
@@ -225,6 +254,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                   <Text style={s.chosen}>Cash drawer</Text>
                 </Pressable>
               </View>
+              <TodaySales client={client!} />
               <View style={s.panel}>
                 <View style={s.identity}>
                   <Text style={s.initials}>{initials(account.name)}</Text>

@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import {
   addItem,
   draftTotal,
+  unitPrice,
   findItems,
   formatLkr,
   lineIssue,
@@ -26,31 +18,9 @@ import {
   type Member,
 } from '@flash/shared'
 
-function Action({
-  title,
-  onPress,
-  disabled = false,
-  subtle = false,
-}: {
-  title: string
-  onPress: () => void
-  disabled?: boolean
-  subtle?: boolean
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [s.button, subtle && s.subtle, (disabled || pressed) && s.dim]}
-    >
-      <Text style={[s.action, subtle && s.accent]}>{title}</Text>
-    </Pressable>
-  )
-}
-
-export function Cash({ client }: { client: Client }) {
+import { Action, s } from './Controls'
+import { PriceEdit, Payment } from './Payment'
+export function Cash({ client, offline }: { client: Client; offline: boolean }) {
   const [drawer, setDrawer] = useState<Drawer>()
   const [amount, count] = useState('')
   const [note, setNote] = useState('')
@@ -120,6 +90,8 @@ export function Cash({ client }: { client: Client }) {
             <Text style={s.good}>Drawer open · {drawer.session.business_date}</Text>
             <Text style={s.label}>Opening float</Text>
             <Text style={s.title}>{formatLkr(drawer.session.opening_cents)}</Text>
+            <Text style={s.label}>Expected cash</Text>
+            <Text style={s.title}>{formatLkr(drawer.session.expected_cents)}</Text>
             <Text style={s.meta}>Opened by {drawer.session.opened_by}</Text>
           </>
         ) : drawer ? (
@@ -163,7 +135,7 @@ export function Cash({ client }: { client: Client }) {
               placeholder={differs ? 'Explain the difference' : 'Add a note'}
             />
             <Action
-              disabled={busy || cents === null || (differs && !note.trim())}
+              disabled={offline || busy || cents === null || (differs && !note.trim())}
               title={busy ? 'Checking…' : 'Open drawer'}
               onPress={() => {
                 if (cents !== null)
@@ -192,6 +164,7 @@ export function Cash({ client }: { client: Client }) {
 }
 
 type BillProps = {
+  offline: boolean
   client: Client
   account: Member
   wide: boolean
@@ -199,7 +172,8 @@ type BillProps = {
   update: (lines: DraftLine[]) => void
 }
 const filters = ['Quick picks', 'Services', 'Products'] as const
-export function NewBill({ client, account, wide, lines, update }: BillProps) {
+export function NewBill({ client, account, wide, lines, update, offline }: BillProps) {
+  const [paying, pay] = useState(false)
   const [catalog, setCatalog] = useState<Catalog>({ items: [], providers: [] })
   const [filter, select] = useState<(typeof filters)[number]>('Quick picks')
   const [query, search] = useState('')
@@ -233,7 +207,7 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
       alive = false
       clearInterval(timer)
     }
-  }, [client, version])
+  }, [client, version, offline])
   const filtered = findItems(
     catalog.items.filter((item) => item.active),
     query,
@@ -253,7 +227,10 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
     update(next)
     edit(undefined)
   }
-  function change(index: number, fields: Partial<Pick<DraftLine, 'provider' | 'quantity'>>) {
+  function change(
+    index: number,
+    fields: Partial<Pick<DraftLine, 'provider' | 'quantity' | 'adjustment'>>,
+  ) {
     update(lines.map((l, i) => (i === index ? { ...l, ...fields } : l)))
   }
   function remove(index: number) {
@@ -279,6 +256,25 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
     load(true)
     refresh((v) => v + 1)
   }
+  if (paying)
+    return (
+      <Payment
+        client={client}
+        lines={lines}
+        offline={offline}
+        onPaid={() => {
+          update([])
+          refreshNow()
+        }}
+        onRejected={refreshNow}
+        back={() => {
+          pay(false)
+          edit(undefined)
+          showBill(lines.length > 0)
+          refreshNow()
+        }}
+      />
+    )
   const browse = (
     <View style={s.browse}>
       <View style={s.heading}>
@@ -418,15 +414,20 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
                   <Text style={s.name}>{item.name}</Text>
                   <Text style={s.meta}>
                     {item.kind === 'product'
-                      ? line.quantity + ' × ' + formatLkr(item.price_cents)
+                      ? line.quantity + ' × ' + formatLkr(unitPrice(line))
                       : (provider?.name ?? 'Choose provider') + ' · ' + item.duration_min + ' min'}
                   </Text>
                 </View>
                 <Text style={s.money}>
                   {subtotal === null ? '—' : formatLkr(subtotal).slice(4)}
                 </Text>
-                <Text style={s.accent}>{editing === index ? 'Done' : 'Edit'}</Text>
+                <Text style={s.accent}>{editing === index ? 'Close' : 'Edit'}</Text>
               </Pressable>
+              {line.adjustment && (
+                <Text style={s.accent}>
+                  List {formatLkr(item.price_cents)} · {line.adjustment.reason}
+                </Text>
+              )}
               {issue && <Text style={s.warning}>{issue}</Text>}
               {editing === index && (
                 <>
@@ -461,6 +462,13 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
                       ))}
                     </>
                   )}
+                  <PriceEdit
+                    line={line}
+                    save={(adjustment) => {
+                      change(index, { adjustment })
+                      edit(undefined)
+                    }}
+                  />
                   <Action subtle title="Remove item" onPress={() => remove(index)} />
                 </>
               )}
@@ -482,15 +490,21 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
         <Text style={s.name}>Total</Text>
         <Text style={s.title}>{amount}</Text>
       </View>
-      <Text style={s.meta}>Draft only · Payments are unavailable</Text>
-      <Pressable
-        accessibilityRole="button"
-        disabled
-        accessibilityState={{ disabled: true }}
-        style={[s.button, s.dim]}
-      >
-        <Text style={s.action}>Take payment</Text>
-      </Pressable>
+      {(offline || error) && <Text style={s.warning}>Reconnect to post this bill.</Text>}
+      {lines.length > 200 && <Text style={s.warning}>A bill can have up to 200 lines.</Text>}
+      <Action
+        title="Take payment"
+        disabled={
+          editing !== undefined ||
+          offline ||
+          !!error ||
+          loading ||
+          !total ||
+          lines.length > 200 ||
+          lines.some((l) => !!lineIssue(l, catalog))
+        }
+        onPress={() => pay(true)}
+      />
     </View>
   )
   return wide ? (
@@ -504,112 +518,3 @@ export function NewBill({ client, account, wide, lines, update }: BillProps) {
     browse
   )
 }
-
-const s = StyleSheet.create({
-  grow: { flex: 1 },
-  cash: { padding: 20, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  heading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    minHeight: 48,
-  },
-  title: { fontSize: 22, fontWeight: '700', color: '#2c202c', letterSpacing: -0.6, flexShrink: 1 },
-  name: { fontSize: 15, fontWeight: '600', color: '#2c202c' },
-  money: { fontSize: 14, fontWeight: '600', color: '#352336', fontVariant: ['tabular-nums'] },
-  meta: { fontSize: 13, color: '#726773', lineHeight: 19 },
-  good: { color: '#14634c', fontWeight: '600' },
-  warning: { color: '#a12d39', fontSize: 14 },
-  accent: { color: '#82234b', fontWeight: '600', fontSize: 14 },
-  button: {
-    minHeight: 50,
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#7c2549',
-  },
-  action: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  dim: { opacity: 0.5 },
-  subtle: { backgroundColor: 'transparent', paddingHorizontal: 6, minHeight: 44 },
-  sheet: {
-    backgroundColor: '#fff',
-    padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#eee6e9',
-    gap: 12,
-  },
-  label: { fontSize: 14, fontWeight: '600', color: '#392937' },
-  input: {
-    backgroundColor: '#fff',
-    minHeight: 50,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#ded5da',
-    color: '#30222e',
-    fontSize: 16,
-  },
-  pair: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-    flexWrap: 'wrap',
-    paddingVertical: 16,
-    borderTopWidth: 1,
-    borderColor: '#eee6e9',
-  },
-  split: { flex: 1, flexDirection: 'row' },
-  browse: { flex: 1, padding: 16, gap: 10 },
-  bill: { flex: 1, padding: 16, gap: 10, backgroundColor: '#fff' },
-  side: { flex: 0, width: '36%', minWidth: 292, borderLeftWidth: 1, borderColor: '#eee4e8' },
-  filters: { flexDirection: 'row', borderRadius: 12, backgroundColor: '#f2edef', padding: 4 },
-  filter: {
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    flex: 1,
-  },
-  selectedFilter: { backgroundColor: '#fff' },
-  list: { paddingVertical: 6, gap: 9 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  pick: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    minHeight: 72,
-    padding: 12,
-    borderRadius: 13,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ece4e8',
-  },
-  tile: { width: '48.8%', minWidth: 188, flexGrow: 1 },
-  chosen: { backgroundColor: '#fff5f9', borderColor: '#d987a9' },
-  symbol: {
-    height: 34,
-    width: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#fae5ef',
-  },
-  retail: { backgroundColor: '#e0f3eb' },
-  plus: { fontSize: 20, color: '#81274c' },
-  customer: { backgroundColor: '#f6f2f4', borderRadius: 13, padding: 15, gap: 4 },
-  empty: { textAlign: 'center', marginVertical: 55, color: '#746673', fontSize: 15 },
-  line: { paddingVertical: 14, borderBottomWidth: 1, borderColor: '#ede6e9', gap: 10 },
-  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 22 },
-  provider: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#eee5e9',
-    borderRadius: 10,
-  },
-})

@@ -1,6 +1,6 @@
 # Flash Salon Studio
 
-Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
 
 ## Run locally
 
@@ -19,10 +19,21 @@ Apply the [catalog and drawer migration](supabase/migrations/20261212163453_cata
 1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
 2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
 3. Open the counted product again and choose **Manage stock & history** to receive units or record a signed adjustment with a reason. Clear **Active at checkout** to retire an item and keep its history.
-4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out. Payments come in Phase 3.
+4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out.
 5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
 
-### Import format
+## Try Phase 3 in development
+
+Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_checkout.sql) after Phase 2. Install the updated dependencies and rebuild any custom Android development client for the new Expo modules. Use fresh development data for each layout. The drawer must be open for the current Colombo date. Closing a previous day's drawer is planned for Phase 6.
+
+1. Activate both sample items, starting with 12 bottles. In **Cash**, open with LKR 5,000. Add one wash and one oil to a walk-in. On a phone, select **View bill**.
+2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply price**. Check the total of LKR 3,900. Select **Take payment** and **Request approval**.
+3. In the admin portal, refresh **Bills & payments**, check the performer and reason, and approve the bill. A verified admin can set the limit there. It defaults to zero. Each unit's absolute change counts toward the bill limit. Returning to edit cancels the request. The next payment attempt uses a new version.
+4. On Android, refresh, enter 4,000 and confirm. Expect LKR 100 change. Reopen the receipt in **Today** and search for its number in the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
+5. In **Expenses**, record LKR 2,500 from the drawer for supplies. Optionally attach a JPEG, PNG or PDF up to 5 MB. Review the receipt in admin **Expenses**. Expected cash stays at LKR 6,400 after review. A reversal requires a reason and adds an offsetting movement to the original source. Bank expenses affect only the bank ledger.
+6. Disconnect with an unsent cart. Check that the cart survives and posting is disabled. Reconnect and refresh. For an unconfirmed posting, use **Check payment and retry** or **Check expense and retry**. Both look up the original request before resubmitting the same input. Drafts and retry keys live in memory only. After a restart, sign-out or inactivity lock, check history before entering a transaction again.
+
+## Catalog import format
 
 Paste a JSON array or select a JSON file with up to 500 items. Each code must be unique after trimming and uppercasing. Use integer cents for prices, minutes for services and a low-stock threshold for products. The import ignores activation and unit counts. Review these separately in the editor.
 
@@ -59,8 +70,8 @@ Test the migrations in staging before production. After checking the selected pr
 | Command | Scope |
 | --- | --- |
 | `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices and stock limits |
-| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock and concurrent drawer opening |
+| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits and timeout recovery |
+| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals and competing last-unit checkouts |
 | `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
 | `pnpm build` | Admin production build in `apps/admin/dist` |
 | `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |
@@ -79,6 +90,6 @@ Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directo
 
 Private tables live in `salon`. Client writes go through named functions. PostgreSQL verifies the session ID, active employee and role on every protected operation. The admin check also requires AAL2. The [Edge handler](supabase/functions/invite-employee/index.ts) verifies the bearer token and calls `invite_target` under the caller's identity before the privileged invitation. An Auth trigger links the reserved email to the invited user. The account email stays fixed after reservation.
 
-Employee saves compare revisions and keep an input hash and resulting ID for retries. Role or active-status changes revoke sessions. The receipt bucket accepts new files under the caller's Auth user ID. Active staff can read their own files and verified admins can review them. Clients hold sessions in memory and check access every 30 seconds. An unsuccessful recheck returns to sign-in.
+Employee saves compare revisions and keep an input hash and resulting ID for retries. Role or active-status changes revoke sessions. The receipt bucket accepts new files under the caller's Auth user ID. Active staff can read their own files and verified admins can review them. Clients hold sessions in memory and check access every 30 seconds. A confirmed access failure returns to sign-in. A network outage pauses staff posting and preserves the in-memory draft until sign-out or inactivity lock.
 
 Future financial migrations should keep writes private, calculate totals in integer cents on the server, lock affected rows and record movements, audit events and retry results in the same transaction. Timestamps use `timestamptz` and the salon business timezone is Asia/Colombo.

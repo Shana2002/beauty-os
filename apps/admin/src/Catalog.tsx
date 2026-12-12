@@ -692,6 +692,10 @@ export function CashPage({ client }: { client: Client }) {
             {drawer.session ? (
               <>
                 <div className="movement">
+                  <span>Expected cash</span>
+                  <strong>{formatLkr(drawer.session.expected_cents)}</strong>
+                </div>
+                <div className="movement">
                   <span>Opening float</span>
                   <strong>{formatLkr(drawer.session.opening_cents)}</strong>
                 </div>

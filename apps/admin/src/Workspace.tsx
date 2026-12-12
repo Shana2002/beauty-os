@@ -29,6 +29,7 @@ import {
   type Member,
   type Profile,
 } from '@flash/shared'
+import { Transactions } from './Transactions'
 import { Brand } from './main'
 import { CatalogPage, CashPage } from './Catalog'
 
@@ -88,7 +89,16 @@ export function Workspace({ me, client, logout }: Props) {
           {links.map(([name, Icon]) => (
             <button
               key={name}
-              disabled={!['Overview', 'Employees', 'Catalog', 'Cash & bank'].includes(name)}
+              disabled={
+                ![
+                  'Overview',
+                  'Employees',
+                  'Catalog',
+                  'Cash & bank',
+                  'Bills & payments',
+                  'Expenses',
+                ].includes(name)
+              }
               aria-current={section === name ? 'page' : undefined}
               onClick={() => go(name)}
             >
@@ -114,7 +124,13 @@ export function Workspace({ me, client, logout }: Props) {
         </div>
       </aside>
       <main>
-        {section === 'Catalog' ? (
+        {section === 'Bills & payments' || section === 'Expenses' ? (
+          <Transactions
+            key={section}
+            client={client}
+            kind={section === 'Expenses' ? 'expenses' : 'bills'}
+          />
+        ) : section === 'Catalog' ? (
           <CatalogPage client={client} />
         ) : section === 'Cash & bank' ? (
           <CashPage client={client} />

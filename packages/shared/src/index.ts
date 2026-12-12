@@ -4,6 +4,7 @@ import type { Database } from './database.ts'
 
 export type { Database }
 export * from './catalog.ts'
+export * from './checkout.ts'
 export type Client = SupabaseClient<Database>
 export const businessTimeZone = 'Asia/Colombo'
 export const idleMs = 5 * 60 * 1000
@@ -73,11 +74,13 @@ export function connect(url: string, key: string, environment: string, invite = 
 }
 export async function readAccess(client: Client) {
   const { data, error } = await client.rpc('my_access')
+  if (error && !error.code) throw new ConnectionError()
   const parsed = access.safeParse(data)
   if (error || !parsed.success)
     throw new Error('Access unavailable. Sign in again or contact the owner.')
   return parsed.data
 }
+export class ConnectionError extends Error {}
 export async function signIn(client: Client, email: string, password: string) {
   const parsed = credentials.safeParse({ email: email.trim(), password })
   if (!parsed.success) throw new Error('Enter your email and password.')

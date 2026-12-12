@@ -80,7 +80,7 @@ export const stockHistory = z.array(
   z.object({
     id: z.uuid(),
     posted_at: z.string(),
-    kind: z.enum(['opening', 'receipt', 'adjustment']),
+    kind: z.enum(['opening', 'receipt', 'adjustment', 'sale']),
     units: z.int(),
     reason: z.string().nullable(),
     employee: z.string(),
@@ -96,6 +96,7 @@ export const drawerStatus = z.object({
       opened_by: z.string(),
       opened_at: z.string(),
       opening_cents: z.int().nonnegative(),
+      expected_cents: z.int(),
     })
     .nullable(),
 })
@@ -120,7 +121,23 @@ export function findItems(items: CatalogItem[], query: string) {
 
 // A walk-in exists only in memory. Retain the quoted price, flag any catalog
 // changes on refresh, and never reserve units by editing the draft.
-export type DraftLine = { item: CatalogItem; quantity: number; provider: string | null }
+export type DraftLine = {
+  item: CatalogItem
+  quantity: number
+  provider: string | null
+  adjustment?: { cents: number; reason: string }
+}
+export function unitPrice(line: DraftLine) {
+  return line.adjustment?.cents ?? line.item.price_cents
+}
+export function adjustPrice(line: DraftLine, price: string, reason: string): DraftLine {
+  const cents = parseLkr(price)
+  if (cents === null || cents > 99999999999) throw Error('Enter a valid unit price.')
+  if (cents === line.item.price_cents) return { ...line, adjustment: undefined }
+  if (!reason.trim() || reason.trim().length > 300)
+    throw Error('Give a reason for the price change.')
+  return { ...line, adjustment: { cents, reason: reason.trim() } }
+}
 export function addItem(lines: DraftLine[], item: CatalogItem, provider: string): DraftLine[] {
   if (!item.active) return lines
   if (item.kind === 'service') return provider ? [...lines, { item, quantity: 1, provider }] : lines
@@ -141,6 +158,6 @@ export function lineIssue(line: DraftLine, catalog: Catalog) {
   return null
 }
 export function draftTotal(lines: DraftLine[]) {
-  const total = lines.reduce((sum, line) => sum + line.item.price_cents * line.quantity, 0)
+  const total = lines.reduce((sum, line) => sum + unitPrice(line) * line.quantity, 0)
   return Number.isSafeInteger(total) ? total : null
 }

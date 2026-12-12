@@ -57,13 +57,15 @@ Use one Expo app with a tablet sidebar and a two-column checkout, plus phone tab
 **Pass when** two devices cannot open a second session for the same drawer. Repeating setup leaves stock unchanged. Both layouts show LKR 3,600 for the two items, with no stock or money movement from editing the cart.
 
 <a id="phase-3"></a>
-## Phase 3 · Cash checkout and expenses
+## Phase 3 · Cash checkout and expenses · In progress
 
-- [ ] Edit one line with a reason. Save the list price, charged price, quantity, item name, cashier and each service performer. Add an admin approval view for changes over the owner's limit. A subsequent bill edit invalidates that approval.
-- [ ] Implement `issue_invoice`. Recalculate totals, validate the open drawer and stock, post the sale, deduct products and record the cash collected in one transaction. Lock issued lines. Show change and a numbered paid receipt only after confirmation.
-- [ ] Let staff see their own transactions for the day. Let admins search bills, open a receipt and check stock and expected cash. Add transfer filters in phase 5.
-- [ ] Implement `record_expense` for amount, category, date, source, note and optional private receipt. Deduct from cash or bank immediately. Let admins manage categories, review evidence and reverse errors with a linked entry.
-- [ ] Keep an unsent cart in memory while offline. Disable posting. After a timeout, check the original request key before retrying.
+The checkout migration is applied to the shared development database. The phone and tablet walkthroughs below, including private receipt upload and recovery after a dropped connection, remain to be verified.
+
+- [x] Edit one line with a reason. Save the list price, charged price, quantity, item name, cashier and each service performer. Add an admin approval view for changes over the owner's limit. A subsequent bill edit invalidates that approval.
+- [x] Implement `issue_invoice`. Recalculate totals, validate the open drawer and stock, post the sale, deduct products and record the cash collected in one transaction. Lock issued lines. Show change and a numbered paid receipt only after confirmation.
+- [x] Let staff see their own transactions for the day. Let admins search bills, open a receipt and check stock and expected cash. Add transfer filters in phase 5.
+- [x] Implement `record_expense` for amount, category, date, source, note and optional private receipt. Deduct from cash or bank immediately. Let admins manage categories, review evidence and reverse errors with a linked entry.
+- [x] Keep an unsent cart in memory while offline. Disable posting. After a timeout, check the original request key before retrying.
 
 **Pass the first sale demo** with the following checks on each layout using fresh test data.
 

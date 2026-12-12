@@ -138,6 +138,35 @@ try {
     '1',
   )
   console.log('Concurrent drawer opening passed.')
+  sql('-f', 'tests/phase3.sql')
+  writeFileSync(
+    raceFile,
+    `
+    begin;
+    set local role authenticated;
+    set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';
+    do $$ begin
+      perform public.issue_invoice(gen_random_uuid(),jsonb_build_object(
+        'bill',jsonb_build_object('session_id',public.drawer_status()->'session'->'id',
+        'version',gen_random_uuid(),'lines',jsonb_build_array(jsonb_build_object(
+          'item_id',public.catalog_snapshot()->'items'->0->'id','quantity',1,
+          'list_cents',180000,'unit_cents',180000))), 'tendered_cents',180000));
+      perform pg_sleep(0.3);
+    exception when raise_exception then assert sqlerrm like 'Insufficient stock%';
+    end $$;
+    commit;`,
+  )
+  assert.deepEqual(await Promise.all([device(), device()]), [0, 0])
+  assert.equal(
+    sql(
+      '-c',
+      `select (select sum(units) from salon.stock_moves),
+    (select count(*) from salon.invoices),(select count(*) from salon.payments),
+    (select count(*) from salon.money_moves where payment_id is not null)`,
+    ).trim(),
+    '0|7|7|7',
+  )
+  console.log('Cash sales, approvals, expenses, retries and concurrent last unit passed.')
   console.log('Catalog, stock and drawer checks passed.')
   console.log('Database access, storage, invitation, replay and revocation tests passed.')
   const rows = sql(
