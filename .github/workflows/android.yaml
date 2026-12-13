@@ -1,0 +1,84 @@
+name: Android development APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: android-development
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_ENVIRONMENT: development
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Check development configuration and release notes
+        run: |
+          [[ "$EXPO_PUBLIC_SUPABASE_URL" == https://* ]]
+          [[ "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          version="$(node -p "require('./apps/staff/app.json').expo.version")"
+          test -s "release-notes/$version.md"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Build standalone universal APK
+        working-directory: apps/staff
+        env:
+          NODE_ENV: production
+        run: |
+          pnpm exec expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2
+      - name: Sign and verify the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/staff.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "${KEYSTORE_BASE64:?Missing Android signing key}" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          apk="Flash-Salon-Studio-$VERSION-development.apk"
+          mkdir -p dist
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "${KEY_ALIAS:?Missing alias}" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "dist/$apk" apps/staff/android/app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --verbose --print-certs "dist/$apk"
+          "$tools/zipalign" -c -P 16 4 "dist/$apk"
+          cp "release-notes/$VERSION.md" dist/RELEASE_NOTES.md
+          cd dist
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Flash-Salon-Studio-${{ env.VERSION }}-development
+          path: |
+            dist/*.apk
+            dist/*.sha256
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

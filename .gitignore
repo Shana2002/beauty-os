@@ -10,3 +10,6 @@ supabase/.branches/
 .local/
 *.log
 *.tsbuildinfo
+.vercel/
+*.jks
+*.keystore

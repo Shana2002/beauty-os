@@ -2,6 +2,10 @@
 
 Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. Phase 6 adds deposits, counts and drawer closing. Phase 7 adds owner reports, exports and a [recovery drill](docs/recovery.md). See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
 
+## Builds and releases
+
+[CI, Vercel and Android setup](docs/deployment.md) covers required settings, deployment checks and APK signing. See the [Android 1.0.1 release notes](release-notes/1.0.1.md) for installation and upgrade instructions.
+
 ## Owner reports
 
 Sign in as an administrator with MFA. Overview opens on the Colombo business day. Choose **View report** for the daily summary or **Monthly** for a calendar month through its last available day. Refresh for the latest postings. Select a category and use **CSV** or **Print / PDF** to export that view. Save exports to protected storage.
