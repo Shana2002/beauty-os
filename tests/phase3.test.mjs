@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
   adjustPrice,
-  adjustmentAmount,
   addItem,
   billVersion,
   draftTotal,
@@ -36,7 +35,6 @@ const request = {
 test('walk-in charges preserve list prices and snapshot the service performer', () => {
   assert.equal(draftTotal(draft), 360000)
   assert.equal(draftTotal(adjusted), 390000)
-  assert.equal(adjustmentAmount(adjusted), 30000)
   assert.equal(draftTotal([draft[0]]), 180000)
   assert.equal(draftTotal([draft[1]]), 180000)
   assert.equal(wash.price_cents, 180000)
@@ -53,7 +51,10 @@ test('walk-in charges preserve list prices and snapshot the service performer', 
   assert.equal(adjustPrice(adjusted[0], '1800', '').adjustment, undefined)
   const mixed = addItem([adjusted[0], adjustPrice(draft[1], '1650', 'Sale')], oil, actor)
   assert.equal(draftTotal(mixed), 540000)
-  assert.equal(adjustmentAmount(mixed), 60000)
+  const product = billVersion(mixed, randomUUID(), randomUUID()).lines[1]
+  assert.equal(product.quantity, 2)
+  assert.equal(product.unit_cents, 165000)
+  assert.equal(product.reason, 'Sale')
 })
 
 function mock(...results) {

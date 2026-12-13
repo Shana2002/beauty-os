@@ -30,10 +30,6 @@ export function billVersion(
   }
 }
 
-export function adjustmentAmount(lines: DraftLine[]) {
-  return lines.reduce((sum, l) => sum + Math.abs(unitPrice(l) - l.item.price_cents) * l.quantity, 0)
-}
-
 const line = z.object({
   name: z.string(),
   quantity: z.int(),
@@ -42,14 +38,11 @@ const line = z.object({
   list_cents: z.int(),
   reason: z.string().nullable(),
 })
-const summary = z.object({
+const issuedBill = z.object({
   id: z.uuid(),
   cashier: z.string(),
-  lines: z.array(line),
   total_cents: z.int(),
   posted_at: z.string(),
-})
-const issuedBill = summary.extend({
   customer: z.string().nullable().optional(),
   number: z.int(),
   lines: z.array(line.extend({ id: z.uuid() })),
@@ -149,10 +142,8 @@ export function transferInput(
   return { transfer: { amount_cents: amount, reference: reference.trim(), time } }
 }
 export const bills = z.array(receipt)
-export const approvals = z.array(summary.extend({ approved: z.boolean() }))
 export const settings = z.object({
   transfers_enabled: z.boolean().default(false),
-  limit_cents: z.int(),
   today: z.string(),
   categories: z.array(z.object({ id: z.uuid(), name: z.string(), active: z.boolean() })),
 })

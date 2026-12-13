@@ -6,24 +6,18 @@ import { paymentStatus } from '@flash/shared'
 import { AddExpense } from './AddExpense'
 import { RefreshCw, FileDown, Plus, Landmark } from 'lucide-react'
 import {
-  approvals,
   bills,
   expenses,
   settings,
-  parseLkr,
   formatLkr,
-  businessTimeZone,
   type Client,
   type Receipt,
   type Expense,
 } from '@flash/shared'
 import './transactions.css'
 
-type Approval = ReturnType<typeof approvals.parse>[number]
 type Config = ReturnType<typeof settings.parse>
 type Action = (action: string, payload: Record<string, string | number | boolean>) => Promise<void>
-const date = (time: string) =>
-  new Date(time).toLocaleString('en-GB', { timeZone: businessTimeZone })
 
 export function Transactions({
   client,
@@ -38,7 +32,6 @@ export function Transactions({
 }) {
   const sales = kind === 'bills'
   const [policy, set] = useState<Config>()
-  const [requests, queue] = useState<Approval[]>([])
   const [salesRows, list] = useState<Receipt[]>([])
   const [paid, record] = useState<Expense[]>([])
   const [query, input] = useState('')
@@ -51,13 +44,12 @@ export function Transactions({
     let active = true
     async function read() {
       load(true)
-      const [config, history, pending] = await Promise.all([
+      const [config, history] = await Promise.all([
         client.rpc('checkout_settings'),
         client.rpc('transaction_history', { kind, search }),
-        sales ? client.rpc('price_queue') : null,
       ])
       if (!active) return
-      const failure = [config, history, pending].find((result) => result?.error)
+      const failure = [config, history].find((result) => result?.error)
       if (failure?.error) {
         set(undefined)
         if (failure.error.code === 'PGRST202' || failure.error.code === '42883') {
@@ -76,12 +68,8 @@ export function Transactions({
         return
       }
       const nextPolicy = settings.parse(config.data)
-      if (sales) {
-        const nextBills = bills.parse(history.data)
-        const nextQueue = approvals.parse(pending?.data).filter((r) => !r.approved)
-        list(nextBills)
-        queue(nextQueue)
-      } else record(expenses.parse(history.data))
+      if (sales) list(bills.parse(history.data))
+      else record(expenses.parse(history.data))
       set(nextPolicy)
       report('')
     }
@@ -211,33 +199,17 @@ export function Transactions({
         </div>
       </>
     )
-  if (policy && (expense || view === 'manage'))
+  if (!sales && policy && (expense || view === 'manage'))
     return (
       <>
         <header>
-          <h1>{expense ? 'Expense details' : sales ? 'Price approvals' : 'Expense categories'}</h1>
+          <h1>{expense ? 'Expense details' : 'Expense categories'}</h1>
           {back}
         </header>
         {alert}
         <fieldset className="panel narrow transactions" disabled={loading || busy}>
           {expense ? (
             <ExpenseRow row={expense} act={act} evidence={evidence} />
-          ) : sales ? (
-            <>
-              <h2>Pending changes · {requests.length}</h2>
-              {!requests.length && <p>No changes awaiting approval.</p>}
-              {requests.map((r) => (
-                <div className="transaction-body" key={r.id}>
-                  <strong>{r.cashier}</strong>
-                  <small>{date(r.posted_at)}</small>
-                  <Lines bill={r} />
-                  <button className="primary" onClick={() => act('approve_price', { id: r.id })}>
-                    Approve this bill
-                  </button>
-                </div>
-              ))}
-              <Limit key={policy.limit_cents} policy={policy} act={act} />
-            </>
           ) : (
             <Categories policy={policy} act={act} />
           )}
@@ -269,20 +241,12 @@ export function Transactions({
         <h1>{title}</h1>
         <div className="catalog-actions">
           <DateField day={day} change={change} />
-          <button
-            className="primary"
-            disabled={!policy}
-            onClick={() => open(sales ? 'manage' : 'new')}
-          >
-            {sales ? (
-              'Price approvals · ' + requests.length
-            ) : (
-              <>
-                <Plus size={16} />
-                Add expense
-              </>
-            )}
-          </button>
+          {!sales && (
+            <button className="primary" disabled={!policy} onClick={() => open('new')}>
+              <Plus size={16} />
+              Add expense
+            </button>
+          )}
         </div>
       </header>
       {alert}
@@ -394,7 +358,7 @@ export function Transactions({
   )
 }
 
-function Lines({ bill }: { bill: Approval | Receipt }) {
+function Lines({ bill }: { bill: Receipt }) {
   return (
     <>
       {bill.lines.map((l, i) => (
@@ -420,35 +384,6 @@ function Lines({ bill }: { bill: Approval | Receipt }) {
         </b>
       </div>
     </>
-  )
-}
-
-function Limit({ policy, act }: { policy: Config; act: Action }) {
-  const [limit, change] = useState(String(policy.limit_cents / 100))
-  const cents = parseLkr(limit)
-  return (
-    <form
-      className="transaction-body"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (cents !== null) void act('set_limit', { limit_cents: cents })
-      }}
-    >
-      <label>
-        Adjustment limit per bill (LKR)
-        <input
-          value={limit}
-          onChange={(e) => change(e.target.value)}
-          inputMode="decimal"
-          required
-        />
-      </label>
-      <p>
-        Staff need approval when the sum of all price increases and decreases, counted separately,
-        exceeds {formatLkr(policy.limit_cents)}.
-      </p>
-      <button disabled={cents === null || cents === policy.limit_cents}>Save limit</button>
-    </form>
   )
 }
 

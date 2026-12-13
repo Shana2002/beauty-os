@@ -41,6 +41,7 @@ begin
     exception when raise_exception then assert sqlerrm like 'Enter the full%';end;
   sale:=public.issue_invoice(k,payload);
   assert sale=public.issue_invoice(k,payload) and sale=public.posting_result(k,'issue_invoice',payload);
+  assert sale#>>'{lines,0,reason}'='Extra time' and sale#>>'{lines,0,unit_cents}'='210000';
   assert sale->>'status'='pending' and sale->>'outstanding_cents'='390000' and sale->>'paid_at' is null;
   assert public.catalog_snapshot()->'items'->0->>'units'='0';
   assert public.drawer_status()->'session'->'expected_cents'=drawer->'expected_cents';
@@ -78,7 +79,6 @@ begin
     exception when raise_exception then assert sqlerrm like 'Select an unpaid%';end;
 
   -- Page 84 has two service lines worth LKR 1,400 and 600.
-  perform public.checkout_action(gen_random_uuid(),'set_limit','{"limit_cents":160000}');
   perform set_config('request.jwt.claims',staff,true);
   bill:=jsonb_build_object('version',gen_random_uuid(),'session_id',drawer->'id',
     'lines',jsonb_build_array(service||'{"unit_cents":140000}',service||'{"unit_cents":60000}'));

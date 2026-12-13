@@ -102,9 +102,9 @@ An open drawer blocks additional openings, including the next day. Use the [clos
 The drawer must be open for the current Colombo date. Staff can count an earlier day's open drawer and an admin can close it before the next opening.
 
 1. Activate both sample items, starting with 12 bottles. In **Cash**, open with LKR 5,000. Add one wash and one oil to a walk-in. On a phone, select **View bill**.
-2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply changes**. Check the total of LKR 3,900. Select **Take payment** and **Request approval**.
-3. In the admin portal, open **Bills & payments → Price approvals**, check the performer and reason, and approve the bill. A verified admin can set the limit there. It defaults to zero. Each unit's absolute change counts toward the bill limit. Returning to edit cancels the request. The next payment attempt uses a new version.
-4. On Android, refresh, enter 4,000 and confirm. Expect LKR 100 change. Reopen the receipt under **Today → staff avatar → My bills & payments** and search for its number in the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
+2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply changes**. Check the total of LKR 3,900. Staff can apply price increases and discounts without admin approval.
+3. Select **Take payment**, enter 4,000 in cash and confirm. Expect LKR 100 change.
+4. In the admin portal, open **Bills & payments** and check the cashier, performer, original price, charged price and reason. On Android, reopen the receipt under **Today → staff avatar → My bills & payments** and compare the receipt number with the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
 5. In **Expenses → Add expense**, record LKR 2,500 from the drawer for supplies. Optionally attach a JPEG, PNG or PDF up to 5 MB. Review the receipt in admin **Expenses**. Expected cash stays at LKR 6,400 after review. A reversal requires a reason and adds an offsetting movement to the original source. Bank expenses affect only the bank ledger.
 6. Disconnect with an unsent cart. Check that the cart survives and posting is disabled. Reconnect and refresh. For an unconfirmed posting, use **Check payment and retry** or **Check expense and retry**. Both look up the original request before resubmitting the same input. Drafts and retry keys live in memory only. After a restart, sign-out or inactivity lock, check history before entering a transaction again.
 

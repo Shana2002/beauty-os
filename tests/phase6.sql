@@ -29,7 +29,6 @@ begin
   begin perform public.set_bank_opening(gen_random_uuid(),'{"amount_cents":0}');assert false;
     exception when raise_exception then assert sqlerrm like 'Bank opening%';end;
   assert public.cash_overview('')#>>'{bank,opening}'='2000000';
-  perform public.checkout_action(gen_random_uuid(),'set_limit','{"limit_cents":3000000}');
   perform set_config('request.jwt.claims',staff,true);
   begin perform public.cash_overview(''); assert false; exception when insufficient_privilege then null;end;
   begin perform public.dispatch_deposit(gen_random_uuid(),'{}'); assert false; exception when insufficient_privilege then null;end;

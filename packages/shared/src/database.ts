@@ -32,7 +32,6 @@ export type Database = {
       record_stock: { Args: { request_key: string, movement: Json }, Returns: string }
       refund_sale: { Args: { request_key: string, payload: Json }, Returns: string }
       replace_payment: { Args: { request_key: string, payload: Json }, Returns: Json }
-      request_price: { Args: { request_key: string, bill: Json }, Returns: string }
       save_catalog_item: { Args: { request_key: string, item: Json }, Returns: string }
       save_customer: { Args: { request_key: string, profile: Json }, Returns: string }
       save_employee: { Args: { request_key: string, profile: Json }, Returns: string }

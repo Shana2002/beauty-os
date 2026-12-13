@@ -33,10 +33,7 @@ const cash = {
   change_cents: 40000,
 }
 test('cash history stays readable while an older project waits for the transfer migration', () => {
-  assert.equal(
-    settings.parse({ today: '2026-12-13', limit_cents: 0, categories: [] }).transfers_enabled,
-    false,
-  )
+  assert.equal(settings.parse({ today: '2026-12-13', categories: [] }).transfers_enabled, false)
   const bill = receipt.parse(cash)
   assert.equal(paymentStatus(bill), 'Paid')
   assert.equal(bill.method, 'cash')

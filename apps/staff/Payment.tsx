@@ -9,8 +9,6 @@ import {
   paymentStatus,
   transferInput,
   adjustPrice,
-  adjustmentAmount,
-  approvals,
   bills,
   billVersion,
   businessTimeZone,
@@ -491,11 +489,7 @@ export function Payment({
   back: () => void
 }) {
   const [version] = useState(() => randomUUID())
-  const [approvalKey] = useState(() => randomUUID())
   const [bill, setBill] = useState<ReturnType<typeof billVersion>>()
-  const [needsApproval, requireApproval] = useState(false)
-  const [requested, request] = useState(false)
-  const [approved, approve] = useState(false)
   const [sale, paid] = useState<Receipt>()
   const [message, report] = useState('')
   const [checking, check] = useState(false)
@@ -512,10 +506,9 @@ export function Payment({
     let alive = true
     async function load() {
       check(true)
-      const [drawer, config, queue] = await Promise.all([
+      const [drawer, config] = await Promise.all([
         loadDrawer(client),
         client.rpc('checkout_settings'),
-        client.rpc('price_queue'),
       ])
       if (!alive) return
       const policy = settings.parse(config.data)
@@ -534,16 +527,13 @@ export function Payment({
         report('Open today’s drawer in Cash, then refresh.')
         return
       }
-      const match = approvals.parse(queue.data).find((r) => r.id === version)
       setBill(billVersion(lines, drawer.session.id, version, customer))
-      requireApproval(adjustmentAmount(lines) > policy.limit_cents)
-      approve(!!match?.approved)
-      request(!!match)
       report('')
     }
     load()
       .catch(() => {
-        if (alive) report('Could not confirm drawer and approvals. Refresh to try again.')
+        if (alive)
+          report('Could not load checkout settings or drawer status. Refresh to try again.')
       })
       .finally(() => {
         if (alive) check(false)
@@ -552,39 +542,6 @@ export function Payment({
       alive = false
     }
   }, [client, lines, version, tick, offline, pending, sale, customer])
-  async function ask() {
-    if (!bill) return
-    check(true)
-    try {
-      const result = await client.rpc('request_price', { request_key: approvalKey, bill })
-      if (result.error) throw result.error
-      request(true)
-      report('')
-    } catch {
-      report('Unable to confirm approval request. Refresh or check availability.')
-    } finally {
-      check(false)
-    }
-  }
-  async function edit() {
-    if (requested) {
-      check(true)
-      try {
-        const result = await client.rpc('checkout_action', {
-          action: 'cancel_price',
-          request_key: randomUUID(),
-          payload: { id: version },
-        })
-        if (result.error) throw result.error
-      } catch {
-        report('Refresh to confirm cancellation before editing.')
-        return
-      } finally {
-        check(false)
-      }
-    }
-    back()
-  }
   function submit() {
     if (offline || (!pending && (!bill || !payment.input))) return
     void send(
@@ -642,7 +599,7 @@ export function Payment({
       <Total amount={sale?.total_cents ?? total} />
     </View>
   )
-  const canEdit = !pending && !checking && !(offline && requested)
+  const canEdit = !pending && !checking
   const detail =
     sale && (sale.status !== 'paid' || sale.method === 'bank') ? (
       <>
@@ -683,7 +640,7 @@ export function Payment({
       <>
         {!wide && (
           <>
-            <Heading title="Take payment" back={canEdit && !requested ? edit : undefined} />
+            <Heading title="Take payment" back={canEdit ? back : undefined} />
             <View style={s.sheet}>
               <Text style={s.meta}>Amount due</Text>
               <Text style={[s.title, { fontSize: 30 }]}>{formatLkr(total)}</Text>
@@ -692,25 +649,7 @@ export function Payment({
           </>
         )}
         {payment.methods}
-        {approved && <Text style={s.good}>Price approved</Text>}
-        {needsApproval && !approved && !pending ? (
-          <>
-            <Text style={s.meta}>
-              {requested
-                ? 'Waiting for an administrator. Refresh after approval.'
-                : 'An administrator must approve this adjustment.'}
-            </Text>
-            {!requested && (
-              <Action
-                title="Request approval"
-                disabled={offline || checking || !!message}
-                onPress={ask}
-              />
-            )}
-          </>
-        ) : (
-          payment.fields
-        )}
+        {payment.fields}
         {!!(message || error) && <Text style={s.warning}>{error || message}</Text>}
         {!pending && (
           <Action
@@ -720,21 +659,16 @@ export function Payment({
             onPress={() => refresh(tick + 1)}
           />
         )}
-        {!wide && requested && !pending && (
-          <Action title="Cancel approval and edit" subtle disabled={!canEdit} onPress={edit} />
-        )}
-        {(pending || !needsApproval || approved) && (
-          <View style={u.bottom}>
-            <Next
-              title={busy ? 'Confirming…' : pending ? 'Check payment and retry' : payment.button}
-              amount={pending ? undefined : total}
-              onPress={submit}
-              disabled={
-                offline || busy || (!pending && (checking || !!message || !bill || !payment.input))
-              }
-            />
-          </View>
-        )}
+        <View style={u.bottom}>
+          <Next
+            title={busy ? 'Confirming…' : pending ? 'Check payment and retry' : payment.button}
+            amount={pending ? undefined : total}
+            onPress={submit}
+            disabled={
+              offline || busy || (!pending && (checking || !!message || !bill || !payment.input))
+            }
+          />
+        </View>
       </>
     )
   return (
@@ -743,12 +677,7 @@ export function Payment({
       {summary}
       {!sale && !pending && (
         <View style={{ alignSelf: 'flex-start' }}>
-          <Action
-            title={requested ? 'Cancel approval and edit' : '←  Back to bill'}
-            subtle
-            disabled={!canEdit}
-            onPress={edit}
-          />
+          <Action title="←  Back to bill" subtle disabled={!canEdit} onPress={back} />
         </View>
       )}
     </Panes>

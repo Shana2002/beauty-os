@@ -234,7 +234,7 @@ try {
     ).trim(),
     '0|7|7|7',
   )
-  console.log('Cash sales, approvals, expenses, retries and concurrent last unit passed.')
+  console.log('Cash sales, staff price adjustments, expenses, retries and concurrent last unit passed.')
   console.log('Catalog, stock and drawer checks passed.')
   console.log('Database access, storage, invitation, replay and revocation tests passed.')
   sql('-f', 'tests/phase4.sql')

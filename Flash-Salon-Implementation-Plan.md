@@ -18,7 +18,7 @@ Build the Android staff app and the admin website in TypeScript. Use one Supabas
 | Layer | Recommendation | Why it fits Flash |
 | --- | --- | --- |
 | Staff app | React Native with Expo | Use a two-column checkout on tablets and a step-by-step checkout on phones. |
-| Admin web | React with Vite | A private dashboard for calendars, stock, reports and approval queues. |
+| Admin web | React with Vite | A private dashboard for calendars, stock, reports and payment verification. |
 | Shared code | TypeScript, Zod and generated database types | Reuse price display, input validation, NIC parsing and tests across both apps. |
 | Backend | Supabase Auth and PostgreSQL with SQL functions | Keep the final price, stock change and payment consistent in one transaction. |
 | Supporting services | Supabase Storage, Realtime and Edge Functions | Keep receipts private, refresh calendars and handle privileged staff invitations. |
@@ -44,7 +44,7 @@ Staff start on Today, which lists appointments and open bills. Keep New bill, Cu
 | Appointments | Book, move, check in, complete, cancel or mark a no-show. | Manage the full calendar, opening hours, leave and blocked times. |
 | Customers | Search by phone, add or edit a profile and view relevant visits. | Correct records, review duplicates and manage data removal requests. |
 | Products and services | Find active items, see availability and add them to a bill. | Create, edit or retire items. Set prices, durations and stock levels. |
-| Billing and payments | Adjust a line with a reason, take cash or record an online transfer. | Set adjustment limits, approve exceptions, verify transfers and issue refunds. |
+| Billing and payments | Adjust a line with a reason, take cash or record an online transfer. | Review price changes, verify transfers and issue refunds. |
 | Expenses | Record a paid expense with category, amount, payment source and receipt. | Review evidence, manage categories and reverse mistakes. |
 | Cash and reporting | Open the drawer, submit a count and view own transactions for the day. | Post deposits, resolve differences, close days and export reports. |
 | Employees | See working hours and assigned appointments. | Invite staff, assign roles, edit working hours and deactivate access. |
@@ -102,7 +102,7 @@ A cashier can change an agreed price for the current bill. The catalog keeps its
 | FLASH Hair Oil × 1 | 1,800 | 1,800 | One unit sold |
 | Total | 3,600 | 3,900 | LKR 300 adjustment |
 
-These prices illustrate the workflow. Store the item name, quantity, list price, actual unit price, reason, cashier and service provider on the sale. Changes above the owner’s limit need admin approval of that exact bill version.
+These prices illustrate the workflow. Store the item name, quantity, list price, actual unit price, reason, cashier and service provider on the sale. Staff can complete the sale at the adjusted price without admin approval.
 
 ### Taking payment
 

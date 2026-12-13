@@ -22,7 +22,6 @@ declare
   bill jsonb:=jsonb_build_object('version',gen_random_uuid(),'session_id',drawer,'lines',jsonb_build_array(wash,oil));
   payload jsonb:=jsonb_build_object('bill',bill,'tendered_cents',400000);
   k uuid:=gen_random_uuid();
-  approval uuid;
   sale jsonb;
   expense jsonb;
   paid jsonb;
@@ -31,18 +30,12 @@ declare
 begin
   begin update salon.invoice_lines set unit_cents=0; assert false; exception when insufficient_privilege then null; end;
   begin insert into salon.money_moves default values; assert false; exception when insufficient_privilege then null; end;
-  begin perform public.checkout_action(k,'set_limit','{"limit_cents":500000}'); assert false; exception when insufficient_privilege then null; end;
-  begin perform public.issue_invoice(k,payload); assert false; exception when raise_exception then assert sqlerrm like 'Admin approval%'; end;
+  -- Older Android builds still look up these values before displaying the payment form.
+  assert (public.checkout_settings()->>'limit_cents')::bigint=9007199254740991;
+  assert public.price_queue()='[]';
   begin perform public.issue_invoice(k,payload#-'{bill,lines,0,reason}'); assert false; exception when raise_exception then assert sqlerrm like 'Check quantity%'; end;
   begin perform public.issue_invoice(k,jsonb_set(payload,'{bill,lines,1,list_cents}','1')); assert false; exception when raise_exception then assert sqlerrm like 'Catalog%'; end;
   begin perform public.issue_invoice(k,jsonb_set(payload,'{bill,session_id}',to_jsonb(gen_random_uuid()))); assert false; exception when raise_exception then assert sqlerrm like 'Open%'; end;
-  approval:=public.request_price(gen_random_uuid(),bill);
-  assert (public.price_queue()->0->>'total_cents')::bigint=390000;
-  perform set_config('request.jwt.claims',admin,true);
-  perform public.checkout_action(gen_random_uuid(),'approve_price',jsonb_build_object('id',approval));
-  perform set_config('request.jwt.claims',staff,true);
-  begin perform public.issue_invoice(k,jsonb_set(payload,'{bill,lines,1,quantity}','2')||'{"tendered_cents":600000}'); assert false;
-    exception when raise_exception then assert sqlerrm like 'Bill changed%'; end;
   begin perform public.issue_invoice(k,payload||'{"tendered_cents":380000}'); assert false; exception when raise_exception then assert sqlerrm like 'Cash is short%'; end;
   begin
     perform public.issue_invoice(k,jsonb_set(payload,'{bill,lines}',jsonb_build_array(oil,oil)));
@@ -53,6 +46,7 @@ begin
   assert public.posting_result(k,'issue_invoice',payload)=sale;
   assert public.issue_invoice(k,payload)=sale;
   begin perform public.issue_invoice(k,payload||'{"tendered_cents":500000}'); assert false; exception when invalid_parameter_value then null; end;
+  assert sale->>'total_cents'='390000' and sale#>>'{lines,0,reason}'='Extra styling time';
   assert sale->>'change_cents'='10000' and sale->'lines'->0->>'provider_name'='Anu';
   assert sale->'lines'->0->>'list_cents'='180000' and sale->'lines'->0->>'unit_cents'='210000';
   assert public.catalog_snapshot()->'items'->0->>'units'='11';
@@ -60,16 +54,6 @@ begin
   assert public.drawer_status()->'session'->>'expected_cents'='890000';
   assert public.price_queue()='[]';
   assert public.transaction_history('bills','')=jsonb_build_array(sale);
-  bill:=bill||jsonb_build_object('version',gen_random_uuid());
-  approval:=public.request_price(gen_random_uuid(),bill);
-  perform public.checkout_action(gen_random_uuid(),'cancel_price',jsonb_build_object('id',approval));
-  assert public.price_queue()='[]';
-  perform set_config('request.jwt.claims',admin,true);
-  begin
-    perform public.checkout_action(gen_random_uuid(),'approve_price',jsonb_build_object('id',approval));
-    assert false;
-  exception when raise_exception then assert sqlerrm like 'This request%'; end;
-  perform set_config('request.jwt.claims',staff,true);
   expense:=jsonb_build_object('category_id',public.checkout_settings()->'categories'->0->'id',
     'amount_cents',250000,'source','drawer','session_id',drawer,'paid_on',public.checkout_settings()->'today','note','Towels');
   k:=gen_random_uuid();
@@ -90,24 +74,25 @@ begin
   assert public.drawer_status()->'session'->>'expected_cents'='890000';
   perform public.record_expense(gen_random_uuid(),(expense-'session_id'-'evidence')||'{"source":"bank"}');
   assert public.drawer_status()->'session'->>'expected_cents'='890000';
-  perform public.checkout_action(gen_random_uuid(),'set_limit','{"limit_cents":30000}');
+  begin perform public.checkout_action(gen_random_uuid(),'set_limit','{"limit_cents":30000}'); assert false;
+    exception when invalid_parameter_value then null; end;
+  begin perform public.checkout_action(gen_random_uuid(),'approve_price',sale); assert false;
+    exception when invalid_parameter_value then null; end;
   perform set_config('request.jwt.claims',staff,true);
   assert jsonb_array_length(public.transaction_history('expenses',''))=1;
-  foreach lines in array array[jsonb_build_array(wash),jsonb_build_array(wash||'{"unit_cents":209999}'),
+  foreach lines in array array[jsonb_build_array(wash),jsonb_build_array(wash||'{"unit_cents":150000}',wash||'{"unit_cents":59999}'),
     jsonb_build_array(wash||'{"unit_cents":180000}'),jsonb_build_array(oil),
     jsonb_build_array(wash||'{"unit_cents":180000}',oil)] loop
     bill:=bill||jsonb_build_object('version',gen_random_uuid(),'lines',lines);
     sale:=public.issue_invoice(gen_random_uuid(),jsonb_build_object('bill',bill,'tendered_cents',400000));
     assert (sale->>'total_cents')::int=(select sum((l->>'unit_cents')::int) from jsonb_array_elements(lines) l);
   end loop;
-  begin
-    perform public.issue_invoice(gen_random_uuid(),payload ||
-      jsonb_build_object('bill',bill||jsonb_build_object('version',gen_random_uuid(),'lines',jsonb_build_array(wash||'{"unit_cents":210001}'))));
-    assert false;
-  exception when raise_exception then assert sqlerrm like 'Admin approval%'; end;
 end $$;
 reset role;
 do $$ begin
+  assert not exists(select from salon.price_requests);
+  assert not exists(select from salon.invoices where approval_id is not null);
+  assert to_regprocedure('public.request_price(uuid,jsonb)') is null;
   assert (select count(*) from salon.payments)=6;
   assert not exists(select from pg_tables where schemaname='salon' and not rowsecurity);
   assert not exists(select from pg_proc where pronamespace='public'::regnamespace and prosecdef);

@@ -316,7 +316,7 @@ function Editor({
     draft.role === 'admin'
       ? [
           'Manage employees and access',
-          'Verify transfers and approve changes',
+          'Verify transfers and issue refunds',
           'Close the drawer and view reports',
         ]
       : [

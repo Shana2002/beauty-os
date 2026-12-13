@@ -61,7 +61,7 @@ Use one Expo app with a tablet sidebar and a two-column checkout, plus phone tab
 
 The checkout migration is applied to the shared development database. The phone and tablet walkthroughs below, including private receipt upload and recovery after a dropped connection, remain to be verified.
 
-- [x] Edit one line with a reason. Save the list price, charged price, quantity, item name, cashier and each service performer. Add an admin approval view for changes over the owner's limit. A subsequent bill edit invalidates that approval.
+- [x] Edit one line with a reason. Save the list price, charged price, quantity, item name, cashier and each service performer. Let staff take payment directly after adjusting a price.
 - [x] Implement `issue_invoice`. Recalculate totals, validate the open drawer and stock, post the sale, deduct products and record the cash collected in one transaction. Lock issued lines. Show change and a numbered paid receipt only after confirmation.
 - [x] Let staff see their own transactions for the day. Let admins search bills, open a receipt and check stock and expected cash. Add transfer filters in phase 5.
 - [x] Implement `record_expense` for amount, category, date, source, note and optional private receipt. Deduct from cash or bank immediately. Let admins manage categories, review evidence and reverse errors with a linked entry.
@@ -76,7 +76,7 @@ The checkout migration is applied to the shared development database. The phone 
 | Record LKR 2,500 of cash supplies, then review the expense. | The drawer stays at LKR 6,400 after review. |
 | Start a separate test with one bottle and two simultaneous checkouts. | One succeeds. The other refreshes availability without creating a payment or receipt. |
 
-Also test the LKR 1,800 service-only and product-only paths, the LKR 3,600 standard mixed bill and an approval for an outdated bill version.
+Also test the LKR 1,800 service-only and product-only paths, the LKR 3,600 standard mixed bill and a discounted bill with a recorded reason.
 
 <a id="phase-4"></a>
 ## Phase 4 · Customers, scheduling and appointment checkout · In progress
@@ -150,7 +150,7 @@ The migration is applied to shared development. Local tests cover the sample bal
 
 - [ ] Test migrations in staging. Install a signed Android build on the salon's tablet and phone and deploy the admin app over HTTPS. Check small screens, keyboard behavior, device locking, interrupted requests and receipt access.
 - [ ] Confirm staff access, active prices, service durations, opening stock, drawer float and starting bank balance. Keep demo transactions out of production.
-- [ ] Train staff on a walk-in, an appointment with retail, a rejected transfer, a paid expense and a count. Train the owner on approvals, refunds, deposit confirmation, closing and report review.
+- [ ] Train staff on a walk-in, an appointment with retail, a rejected transfer, a paid expense and a count. Train the owner on transfer verification, refunds, deposit confirmation, closing and report review.
 - [ ] Run alongside the manual records. For each shift, record sales, collections by method, expenses, deposits in transit, cash counted, expected balances and the reason for any difference.
 
 **Go live after three consecutive closes agree with the manual records or have every difference explained.** Resolve unexplained discrepancies and repeat the affected checks before switching over.
@@ -160,6 +160,5 @@ The migration is applied to shared development. Local tests cover the sample bal
 | Needed for | Decision or input | How work can proceed |
 | --- | --- | --- |
 | Phase 2 | The plan mentions a draft JSON with 39 services in eight categories and one sample product. It is absent from the supplied files. | Use the two example items for development. Obtain the full catalog, verify prices and durations, and count actual units before activation. |
-| Phase 3 | Set the adjustment limit and who approves exceptions. | Test below, at and above a configurable limit. Keep the example LKR 300 adjustment separate from the policy. |
 | Phase 4 | Decide whether any NIC retention is needed. | Default to discarding the NIC. If retention is chosen, plan restricted encrypted storage, recorded purpose and deletion dates separately. |
 | Phase 5 | Name an admin who can verify bank credits during salon hours. | Keep unmatched payments pending until an authorized admin confirms them. |

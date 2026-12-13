@@ -2,7 +2,7 @@
   "expo": {
     "name": "Flash Salon Studio",
     "slug": "flash-salon-staff",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "icon": "./assets/flash-salon.png",
     "plugins": [
       [
@@ -19,7 +19,7 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "lk.flashsalon.staff",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/flash-foreground.png",
