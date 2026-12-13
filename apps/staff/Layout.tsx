@@ -69,6 +69,8 @@ export function Status({ label }: { label: string }) {
           'In service': 2,
           'Checked in': 3,
           Paid: 2,
+          'Awaiting verification': 3,
+          'Transfer rejected': 4,
           'No-show': 4,
           Cancelled: 4,
         } as Record<string, number>

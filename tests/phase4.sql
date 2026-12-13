@@ -26,7 +26,7 @@ declare
   sale jsonb;
   expected bigint;
 begin
-  begin perform salon.post_cash(k,'{}');assert false;exception when insufficient_privilege then null; end;
+  begin perform salon.take_payment(k,person,1,k,'{}');assert false;exception when insufficient_privilege then null; end;
   begin perform public.find_customers('','birthdays');assert false;exception when insufficient_privilege then null;end;
   begin perform public.set_availability(k,'{}');assert false;exception when insufficient_privilege then null;end;
   begin update public.calendar_revision set revision=0;assert false;exception when insufficient_privilege then null;end;

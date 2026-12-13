@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Back, DateField, Grid, Row, Badge, Find } from './Directory'
 import { salonDay, dateLabel, expenseTotals } from '@flash/shared'
+import { Settlement } from './Settlement'
+import { paymentStatus } from '@flash/shared'
 import { AddExpense } from './AddExpense'
 import { RefreshCw, FileDown, Plus, Landmark } from 'lucide-react'
 import {
@@ -129,6 +131,7 @@ export function Transactions({
     }
   }
   const [view, open] = useState('')
+  const [filter, filterBy] = useState('')
   const [day, change] = useState(() => salonDay())
   useEffect(() => {
     const timer = setTimeout(() => find(query.trim()), 300)
@@ -162,13 +165,26 @@ export function Transactions({
     return (
       <>
         <header>
-          <h1>Receipt</h1>
-          <Badge label="Paid" />
+          <h1>
+            {bill.status === 'pending'
+              ? 'Verify bank transfer'
+              : bill.status === 'paid'
+                ? 'Receipt'
+                : 'Outstanding bill'}
+          </h1>
+          <div className="catalog-actions">
+            <Badge label={paymentStatus(bill)} />
+            <button disabled={loading} onClick={reload} aria-label="Refresh">
+              <RefreshCw size={16} />
+            </button>
+          </div>
         </header>
         {alert}
         <div className="page-pair equal">
           <section className="panel">
-            <h2>Receipt #FS-{bill.number}</h2>
+            <h2>
+              {bill.status === 'paid' ? 'Receipt' : 'Bill'} #FS-{bill.number}
+            </h2>
             <strong>{bill.customer ?? 'Walk-in'}</strong>
             <p>
               {dateLabel(salonDay(new Date(bill.posted_at)), 'long')} · {bill.cashier}
@@ -176,18 +192,20 @@ export function Transactions({
             <Lines bill={bill} />
             <div className="bottom">{back}</div>
           </section>
-          <section className="panel">
-            <h2>Cash payment</h2>
-            <div className="stat">
-              Cash received<strong>{formatLkr(bill.tendered_cents)}</strong>
-            </div>
-            <div className="stat">
-              Returned<strong>{formatLkr(bill.change_cents)}</strong>
-            </div>
-            <div className="stat total">
-              Paid in full<strong>{formatLkr(bill.total_cents)}</strong>
-            </div>
-          </section>
+          <Settlement
+            key={[
+              bill.id,
+              bill.status,
+              bill.transfer?.id,
+              ...bill.credits.map((c) => c.id + c.source),
+            ].join('-')}
+            client={client}
+            bill={bill}
+            loading={loading || !policy}
+            enabled={!!policy?.transfers_enabled}
+            close={close}
+            refresh={reload}
+          />
         </div>
       </>
     )
@@ -224,7 +242,14 @@ export function Transactions({
         </fieldset>
       </>
     )
-  const rows = salesRows.filter((x) => !day || salonDay(new Date(x.posted_at)) === day)
+  const rows = salesRows.filter(
+    (x) =>
+      (!day || salonDay(new Date(x.posted_at)) === day) &&
+      (!filter ||
+        filter === x.status ||
+        filter === x.method ||
+        (filter === 'credits' && x.credits.length > 0)),
+  )
   const costs = paid.filter((x) => !day || x.paid_on === day)
   const totals = expenseTotals(costs)
   const amount = (n: number) => formatLkr(n).slice(4)
@@ -267,13 +292,31 @@ export function Transactions({
             <Find
               value={query}
               change={input}
-              placeholder="Search bill number, customer, cashier or item"
+              placeholder="Search bill, reference, customer or item"
             />
+            {policy.transfers_enabled && (
+              <select
+                aria-label="Payment filter"
+                value={filter}
+                onChange={(e) => {
+                  filterBy(e.target.value)
+                  if (['pending', 'rejected'].includes(e.target.value)) change('')
+                }}
+              >
+                <option value="">All payments</option>
+                <option value="pending">Awaiting verification</option>
+                <option value="rejected">Transfer rejected</option>
+                <option value="bank">Bank transfers</option>
+                <option value="cash">Cash</option>
+                <option value="paid">Paid</option>
+                <option value="credits">Credits &amp; refunds</option>
+              </select>
+            )}
             {tools}
           </div>
           <Grid
             columns={['Bill', 'Customer', 'Payment', 'Amount (LKR)', 'Status']}
-            widths=".85fr 1.25fr 1fr 1fr 1fr"
+            widths=".85fr 1.15fr 1fr 1fr 1.35fr"
             empty={!rows.length ? 'No matching bills.' : ''}
           >
             {rows.map((r) => (
@@ -283,9 +326,9 @@ export function Transactions({
                   {!day && <small>{dateLabel(salonDay(new Date(r.posted_at)))}</small>}
                 </b>
                 <span>{r.customer ?? 'Walk-in'}</span>
-                <span>Cash</span>
+                <span>{r.method === 'bank' ? 'Bank transfer' : 'Cash'}</span>
                 <span>{amount(r.total_cents)}</span>
-                <Badge label="Paid" />
+                <Badge label={paymentStatus(r)} />
               </Row>
             ))}
           </Grid>

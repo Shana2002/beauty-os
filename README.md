@@ -1,6 +1,6 @@
 # Flash Salon Studio
 
-Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
 
 ## Run locally
 
@@ -22,9 +22,9 @@ Apply the [catalog and drawer migration](supabase/migrations/20261212163453_cata
 4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out.
 5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
 
-## Phase 3 and 4 screen layouts
+## Phase 3–5 screen layouts
 
-The [screen map](Flash-Salon-Phase-Plan.md) links to the corresponding [UI reference](Flash-Salon-UI.pdf). Staff screens show a list and a detail pane at widths of 760 dp or more. On phones, tap a row to open the next step and use the back arrow to return. Open the staff avatar for account controls and receipt history. The prototype launcher, transfer verification and refund controls are outside these phases.
+The [screen map](Flash-Salon-Phase-Plan.md) links to the corresponding [UI reference](Flash-Salon-UI.pdf). Staff screens show a list and a detail pane at widths of 760 dp or more. On phones, tap a row to open the next step and use the back arrow to return. Open the staff avatar for account controls and receipt history. Admins verify transfers and issue refunds in **Bills & payments**.
 
 ## Try Phase 3 in development
 
@@ -33,13 +33,13 @@ Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_chec
 1. Activate both sample items, starting with 12 bottles. In **Cash**, open with LKR 5,000. Add one wash and one oil to a walk-in. On a phone, select **View bill**.
 2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply changes**. Check the total of LKR 3,900. Select **Take payment** and **Request approval**.
 3. In the admin portal, open **Bills & payments → Price approvals**, check the performer and reason, and approve the bill. A verified admin can set the limit there. It defaults to zero. Each unit's absolute change counts toward the bill limit. Returning to edit cancels the request. The next payment attempt uses a new version.
-4. On Android, refresh, enter 4,000 and confirm. Expect LKR 100 change. Reopen the receipt under **Today → staff avatar → My cash sales** and search for its number in the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
+4. On Android, refresh, enter 4,000 and confirm. Expect LKR 100 change. Reopen the receipt under **Today → staff avatar → My bills & payments** and search for its number in the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
 5. In **Expenses → Add expense**, record LKR 2,500 from the drawer for supplies. Optionally attach a JPEG, PNG or PDF up to 5 MB. Review the receipt in admin **Expenses**. Expected cash stays at LKR 6,400 after review. A reversal requires a reason and adds an offsetting movement to the original source. Bank expenses affect only the bank ledger.
 6. Disconnect with an unsent cart. Check that the cart survives and posting is disabled. Reconnect and refresh. For an unconfirmed posting, use **Check payment and retry** or **Check expense and retry**. Both look up the original request before resubmitting the same input. Drafts and retry keys live in memory only. After a restart, sign-out or inactivity lock, check history before entering a transaction again.
 
 ## Try Phase 4 in development
 
-Apply the [customer and appointment migration](supabase/migrations/20261212190053_customers_and_visits.sql) after cash checkout, then apply the [screen details migration](supabase/migrations/20261212192811_screen_details.sql) for customer names on bills, visit counts and masked calendar contact details. Use a test project with today's drawer open for payment checks. The calendar uses Asia/Colombo time. Supabase Realtime publishes a counter from `public.calendar_revision`. A change prompts both apps to fetch the selected day with their own access checks. The calendar also checks once a minute.
+Apply the [customer and appointment migration](supabase/migrations/20261212190053_customers_and_visits.sql) after cash checkout, then apply the [screen details migration](supabase/migrations/20261213074750_screen_details.sql) for customer names on bills, visit counts and masked calendar contact details. Use a test project with today's drawer open for payment checks. The calendar uses Asia/Colombo time. Supabase Realtime publishes a counter from `public.calendar_revision`. A change prompts both apps to fetch the selected day with their own access checks. The calendar also checks once a minute.
 
 1. Open **Customers** on either app and save a name and mobile. Try searching by local number and +94 number. A second profile on the same mobile requires explicit confirmation. The portal groups matching numbers under **Shared mobiles**.
 2. Enter a birthday manually or leave it blank. With permission, use the on-device suggestion. A legacy V/X number suggests a year in the 1900s. Confirm the century, correct the date if needed and save. The NIC is cleared after the suggestion. Only profile fields go to Supabase. A 29 February birthday shows the next actual leap day.
@@ -48,6 +48,15 @@ Apply the [customer and appointment migration](supabase/migrations/2026121219005
 5. From Android **Today → New appointment** (**Book** on phones) or admin **Appointments → New appointment**, choose the customer, start time and a service with a performer. Add more services in the order they will run. Each performer is reserved for their own service duration. Confirm the other device updates. Check that a 10:00–10:45 slot blocks 10:30 for the same employee and allows 10:45.
 6. Reschedule a booked visit or mark it cancelled or a no-show. For a visit that goes ahead, use **Check in → Start service → Complete**. Completion alone does not take payment.
 7. In **Today**, choose **Create bill** on the completed visit, add any products and use cash checkout. Reopening the visit uses the same bill ID. Only the booked services and performers are restored across devices. Product additions and price edits stay in the current device's draft until posting. Check that one receipt appears on both calendars. Use **Customers → Add to bill** for a customer-linked walk-in or **New bill** for a walk-in without a profile.
+
+## Try Phase 5 in development
+
+Apply the [transfer and refund migration](supabase/migrations/20261213074824_transfers_and_refunds.sql) after screen details. Both migrations are on shared development. Refresh the apps after updating. Use disposable test data with today's drawer open. The app records transactions manually and never initiates a bank transfer.
+
+1. Build the LKR 3,900 mixed bill from Phase 3. Choose **Bank transfer** on Android, enter the reference, check the full amount and today's Colombo time, then choose **Record transfer**. Expect one fewer bottle, an outstanding bill and no collection. Repeat with a completed appointment and check that the calendar shows **Awaiting verification**.
+2. In admin **Bills & payments**, select **Awaiting verification** to see pending bills across dates. Open the bill. If the credit is missing from the studio account, choose **Leave pending**. To verify a matching credit, enter the unique bank statement transaction ID and credited amount and choose **Confirm payment**. A screenshot alone is insufficient. Refresh **My bills & payments** on Android to see the receipt. Reusing the same bank entry on another bill must fail.
+3. On another transfer, choose **Reject transfer** and enter a reason. The original cashier can reopen today's bill under **My bills & payments** and take cash or report a replacement transfer. An admin can record replacement cash on the original bill across dates. Check that the original bill number and inventory stay unchanged.
+4. On a paid receipt, choose **Issue refund**. Set the units to credit on each line, using zero for excluded lines. Only enter sellable product units actually received back. Enter a reason. Choose **Credit only** if the customer is still owed money, then use **Record payout** when paid. Choose cash or bank immediately only if already paid. A LKR 2,000 service refund should produce one credit and one withdrawal without any restock.
 
 ## Catalog import format
 
@@ -86,8 +95,8 @@ Test the migrations in staging before production. After checking the selected pr
 | Command | Scope |
 | --- | --- |
 | `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits, timeout recovery, mobile normalization and birthday suggestions |
-| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals, competing last-unit checkouts, scheduling conflicts and appointment billing |
+| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits, timeout recovery, mobile normalization, birthday suggestions, transfer validation and credit balances |
+| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals, competing last-unit checkouts, scheduling conflicts, appointment billing, competing bank verifications, replacement payments, credits, returns and payouts |
 | `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
 | `pnpm build` | Admin production build in `apps/admin/dist` |
 | `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |

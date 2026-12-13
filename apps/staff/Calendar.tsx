@@ -318,7 +318,13 @@ export function Calendar({
       <Metric label="End time" value={timeLabel(localTime(row.ends_at))} />
       {total != null && (
         <Metric
-          label={row.receipt ? 'Paid · #FS-' + row.receipt : 'Service price'}
+          label={
+            row.receipt
+              ? 'Paid · #FS-' + row.receipt
+              : row.outstanding
+                ? 'Outstanding'
+                : 'Service price'
+          }
           value={formatLkr(total)}
         />
       )}
@@ -347,7 +353,7 @@ export function Calendar({
               onPress={() => transition(row, status)}
             />
           ))}
-        {row.status === 'completed' && !row.receipt && (
+        {row.status === 'completed' && !row.receipt && !row.outstanding && (
           <Next
             title={row.bill_id ? 'Open bill' : 'Create bill'}
             disabled={disabled}

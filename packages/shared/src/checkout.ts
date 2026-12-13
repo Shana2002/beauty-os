@@ -49,16 +49,109 @@ const summary = z.object({
   total_cents: z.int(),
   posted_at: z.string(),
 })
-export const receipt = summary.extend({
+const issuedBill = summary.extend({
   customer: z.string().nullable().optional(),
   number: z.int(),
-  tendered_cents: z.int(),
-  change_cents: z.int(),
+  lines: z.array(line.extend({ id: z.uuid() })),
+  status: z.enum(['pending', 'rejected', 'paid']),
+  method: z.enum(['cash', 'bank']),
+  paid_at: z.string().nullable(),
+  outstanding_cents: z.int(),
+  tendered_cents: z.int().nullable(),
+  change_cents: z.int().nullable(),
+  transfer: z
+    .object({
+      id: z.uuid(),
+      reference: z.string(),
+      amount_cents: z.int(),
+      reported_at: z.string(),
+      rejection: z.string().nullable(),
+      reviewer: z.string().nullable(),
+      decided_at: z.string().nullable(),
+      bank_entry: z.string().nullable(),
+    })
+    .nullable(),
+  credits: z.array(
+    z.object({
+      id: z.uuid(),
+      reason: z.string(),
+      amount_cents: z.int(),
+      posted_at: z.string(),
+      source: z.enum(['drawer', 'bank']).nullable(),
+      paid_at: z.string().nullable(),
+      lines: z.array(z.object({ line_id: z.uuid(), quantity: z.int(), returned: z.int() })),
+    }),
+  ),
 })
+// A client can be updated before its development database. Only accept the old
+// shape for confirmed cash bills with both tender and change present.
+export const receipt = z.preprocess((value) => {
+  if (
+    value &&
+    typeof value === 'object' &&
+    !('status' in value) &&
+    'posted_at' in value &&
+    'tendered_cents' in value &&
+    typeof value.tendered_cents === 'number' &&
+    'change_cents' in value &&
+    typeof value.change_cents === 'number' &&
+    !('transfer' in value)
+  ) {
+    return {
+      ...value,
+      status: 'paid',
+      method: 'cash',
+      paid_at: value.posted_at,
+      outstanding_cents: 0,
+      transfer: null,
+      credits: [],
+    }
+  }
+  return value
+}, issuedBill)
 export type Receipt = z.infer<typeof receipt>
+export function paymentStatus(bill: Receipt) {
+  if (bill.status === 'pending') return 'Awaiting verification'
+  if (bill.status === 'rejected') return 'Transfer rejected'
+  if (!bill.credits.length) return 'Paid'
+  if (bill.credits.some((c) => !c.source)) return 'Payout due'
+  return bill.credits.reduce((sum, c) => sum + c.amount_cents, 0) === bill.total_cents
+    ? 'Refunded'
+    : 'Partly refunded'
+}
+export function remainingLines(bill: Receipt) {
+  const credits = bill.credits.flatMap((c) => c.lines)
+  return bill.lines
+    .map((l) => ({
+      ...l,
+      quantity:
+        l.quantity - credits.filter((c) => c.line_id === l.id).reduce((n, c) => n + c.quantity, 0),
+    }))
+    .filter((l) => l.quantity > 0)
+}
+
+export type PaymentInput =
+  | { tendered_cents: number }
+  | { transfer: { amount_cents: number; reference: string; time: string } }
+export function transferInput(
+  total: number,
+  amount: number | null,
+  reference: string,
+  time: string,
+): PaymentInput | null {
+  if (
+    amount !== total ||
+    !reference.trim() ||
+    reference.length > 100 ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  )
+    return null
+  return { transfer: { amount_cents: amount, reference: reference.trim(), time } }
+}
 export const bills = z.array(receipt)
 export const approvals = z.array(summary.extend({ approved: z.boolean() }))
 export const settings = z.object({
+  transfers_enabled: z.boolean().default(false),
   limit_cents: z.int(),
   today: z.string(),
   categories: z.array(z.object({ id: z.uuid(), name: z.string(), active: z.boolean() })),
@@ -83,7 +176,12 @@ export type Posting =
   | {
       op: 'issue_invoice'
       key: string
-      payload: { bill: ReturnType<typeof billVersion>; tendered_cents: number }
+      payload: { bill: ReturnType<typeof billVersion> } & PaymentInput
+    }
+  | {
+      op: 'replace_payment'
+      key: string
+      payload: { invoice_id: string; transfer_id: string; session_id: string } & PaymentInput
     }
   | {
       op: 'record_expense'

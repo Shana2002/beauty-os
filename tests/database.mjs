@@ -193,6 +193,35 @@ try {
     '1',
   )
   console.log('Customers, shifts, concurrent bookings and appointment billing passed.')
+  sql('-f', 'tests/phase5.sql')
+  writeFileSync(
+    raceFile,
+    `
+    begin;
+    set local role authenticated;
+    set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
+    do $$
+    declare bill jsonb:=public.transaction_history('bills','RACE')->0;
+    begin
+      perform public.verify_transfer(gen_random_uuid(),jsonb_build_object(
+        'invoice_id',bill->'id','transfer_id',bill#>'{transfer,id}','action','verify',
+        'amount_cents',200000,'bank_entry',gen_random_uuid()));
+      perform pg_sleep(0.3);
+    exception when raise_exception then assert sqlerrm like 'Transfer no longer%';
+    end $$;
+    commit;`,
+  )
+  assert.deepEqual(await Promise.all([device(), device()]), [0, 0])
+  assert.equal(
+    sql(
+      '-c',
+      `select count(*),sum(m.amount_cents) from salon.transfers t
+      join salon.payments p on p.transfer_id=t.id join salon.money_moves m on m.payment_id=p.id
+      where t.reference='RACE' and m.account='bank'`,
+    ).trim(),
+    '1|200000',
+  )
+  console.log('Transfers, concurrent verification, replacements, credits, returns and payouts passed.')
   const rows = sql(
     '-c',
     `select json_build_array(p.proname,coalesce(p.proargnames,'{}'),p.proargtypes::regtype[],p.prorettype::regtype)

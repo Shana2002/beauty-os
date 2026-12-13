@@ -21,6 +21,7 @@ export function dateLabel(
   return date.toLocaleDateString('en-GB', options).replace(/^(\w+) (\d)/, '$1, $2')
 }
 export function statusOf(row: Visit) {
+  if (row.outstanding) return row.outstanding === 'pending' ? 'Awaiting verification' : 'Transfer rejected'
   if (row.receipt) return 'Paid'
   if (row.bill_id) return 'Open bill'
   return {

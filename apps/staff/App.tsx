@@ -354,7 +354,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                   <Text style={s.chosen}>Sign out</Text>
                 </Pressable>
               </View>
-              <TodaySales client={client!} />
+              <TodaySales client={client!} offline={offline} />
             </ScrollView>
           </Modal>
           {!wide && nav}

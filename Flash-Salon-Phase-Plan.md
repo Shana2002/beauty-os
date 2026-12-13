@@ -94,12 +94,14 @@ The migration is applied to the shared development project. Local database check
 **Birthday checks.** Test both NIC formats, skip, correction, invalid codes and future dates. Year 2000 with code 060 gives 29 February. Year 1999 with 060 fails and 561 gives 1 March. Verify raw input never appears in storage, logs, receipts or exports.
 
 <a id="phase-5"></a>
-## Phase 5 · Bank transfers, credits and refunds
+## Phase 5 · Bank transfers, credits and refunds · In progress
 
-- [ ] Reuse checkout for walk-ins and appointments. Capture the reported amount, reference and time. Issue the invoice and deduct stock once at handover. Show **Awaiting verification** with an outstanding balance. Disable line editing after issue, including on the pending screen illustrated on page 10.
-- [ ] Add the admin verification queue to Bills & payments. In `verify_transfer`, match a bank entry once, record who verified it and when, post the bank collection and release the paid receipt. A screenshot alone cannot settle a bill.
-- [ ] Support leaving a payment pending or rejecting it. After rejection, accept a replacement payment against the original outstanding invoice.
-- [ ] Use `refund_sale` to link a credit or reversal to the original lines with a reason. Record money leaving cash or bank only on payout. Separately record sellable units actually returned.
+The shared development database has both the screen details and transfer migrations. Local tests cover concurrent verification, rejected transfers, replacement cash, linked credits, delayed payout and sellable returns. The signed-in phone, tablet and admin walkthroughs remain open.
+
+- [x] Reuse checkout for walk-ins and appointments. Capture the reported amount, reference and time. Issue the invoice and deduct stock once at handover. Show **Awaiting verification** with an outstanding balance. Disable line editing after issue, including on the pending screen illustrated on page 10.
+- [x] Add the admin verification queue to Bills & payments. In `verify_transfer`, match a bank entry once, record who verified it and when, post the bank collection and release the paid receipt. A screenshot alone cannot settle a bill.
+- [x] Support leaving a payment pending or rejecting it. After rejection, accept a replacement payment against the original outstanding invoice.
+- [x] Use `refund_sale` to link a credit or reversal to the original lines with a reason. Record money leaving cash or bank only on payout. Separately record sellable units actually returned.
 
 **Pass when** a pending LKR 3,900 sale produces one stock deduction and zero collections. Verification adds LKR 3,900 to bank exactly once. Reject duplicate matches, including attempts on another invoice. In a separate run, reject the transfer and collect cash against the same bill. Refund the LKR 2,000 service bill from page 84 and verify one credit, one cash payout and no stock change.
 

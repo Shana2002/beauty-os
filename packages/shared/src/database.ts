@@ -24,6 +24,8 @@ export type Database = {
       price_queue: { Args: never, Returns: Json }
       record_expense: { Args: { request_key: string, payload: Json }, Returns: Json }
       record_stock: { Args: { request_key: string, movement: Json }, Returns: string }
+      refund_sale: { Args: { request_key: string, payload: Json }, Returns: string }
+      replace_payment: { Args: { request_key: string, payload: Json }, Returns: Json }
       request_price: { Args: { request_key: string, bill: Json }, Returns: string }
       save_catalog_item: { Args: { request_key: string, item: Json }, Returns: string }
       save_customer: { Args: { request_key: string, profile: Json }, Returns: string }
@@ -31,6 +33,7 @@ export type Database = {
       set_availability: { Args: { request_key: string, entry: Json }, Returns: string }
       stock_history: { Args: { item_id: string }, Returns: Json }
       transaction_history: { Args: { kind: string, search: string }, Returns: Json }
+      verify_transfer: { Args: { request_key: string, payload: Json }, Returns: string }
       visit_action: { Args: { request_key: string, change: Json }, Returns: string }
     }
     Enums: Record<never, never>

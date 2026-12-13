@@ -143,6 +143,7 @@ const visit = z.object({
   ends_at: z.string(),
   bill_id: z.uuid().nullable(),
   receipt: z.int().nullable(),
+  outstanding: z.enum(['pending', 'rejected']).nullish(),
   status: z.enum(['booked', 'checked_in', 'in_service', 'completed', 'cancelled', 'no_show']),
   lines: z.array(
     z.object({
@@ -210,7 +211,13 @@ export function visitLabel(v: Visit) {
     localTime(v.ends_at) +
     ' · ' +
     v.status.replaceAll('_', ' ') +
-    (v.receipt ? ' · Paid #' + v.receipt : v.bill_id ? ' · Open bill' : '')
+    (v.receipt
+      ? ' · Paid #' + v.receipt
+      : v.outstanding
+        ? ' · Transfer ' + v.outstanding
+        : v.bill_id
+          ? ' · Open bill'
+          : '')
   )
 }
 export function visitServices(v: Visit) {
