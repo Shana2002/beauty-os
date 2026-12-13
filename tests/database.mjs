@@ -56,7 +56,11 @@ const sql = (...args) =>
     ...args,
   )
 async function startServer() {
-  server = spawn(join(bin, 'postgres'), ['-D', db, '-F', '-h', '127.0.0.1', '-p', port], {
+  // All test clients use loopback TCP. The runner cannot write to the
+  // system PostgreSQL socket directory on Linux.
+  const args = ['-D', db, '-F', '-h', '127.0.0.1', '-p', port]
+  if (process.platform !== 'win32') args.push('-k', '')
+  server = spawn(join(bin, 'postgres'), args, {
     stdio: 'inherit',
     windowsHide: true,
   })
