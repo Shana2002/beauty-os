@@ -1,6 +1,6 @@
 # Flash Salon Studio
 
-Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. Phase 6 adds deposits, counts and drawer closing. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
 
 ## Run locally
 
@@ -14,7 +14,7 @@ Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. 
 
 ## Try Phase 2 in development
 
-Apply the [catalog and drawer migration](supabase/migrations/20261212163453_catalog_and_drawer.sql) to the development database before using the new screens. Start with a test database for drawer opening. **The app cannot close a drawer until Phase 6.** An open session blocks additional openings, including the next day.
+Apply the [catalog and drawer migration](supabase/migrations/20261212163453_catalog_and_drawer.sql) to the development database before using the new screens. Start with a test database for drawer opening. An open session blocks additional openings, including the next day. Use the [Phase 6 closing workflow](#try-phase-6-in-development) to close it.
 
 1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
 2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
@@ -28,7 +28,7 @@ The [screen map](Flash-Salon-Phase-Plan.md) links to the corresponding [UI refer
 
 ## Try Phase 3 in development
 
-Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_checkout.sql) after Phase 2. Install the updated dependencies and rebuild any custom Android development client for the new Expo modules. Use fresh development data for each layout. The drawer must be open for the current Colombo date. Closing a previous day's drawer is planned for Phase 6.
+Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_checkout.sql) after Phase 2. Install the updated dependencies and rebuild any custom Android development client for the new Expo modules. Use fresh development data for each layout. The drawer must be open for the current Colombo date. Staff can count an earlier day's open drawer and an admin can close it before the next opening.
 
 1. Activate both sample items, starting with 12 bottles. In **Cash**, open with LKR 5,000. Add one wash and one oil to a walk-in. On a phone, select **View bill**.
 2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply changes**. Check the total of LKR 3,900. Select **Take payment** and **Request approval**.
@@ -57,6 +57,17 @@ Apply the [transfer and refund migration](supabase/migrations/20261213074824_tra
 2. In admin **Bills & payments**, select **Awaiting verification** to see pending bills across dates. Open the bill. If the credit is missing from the studio account, choose **Leave pending**. To verify a matching credit, enter the unique bank statement transaction ID and credited amount and choose **Confirm payment**. A screenshot alone is insufficient. Refresh **My bills & payments** on Android to see the receipt. Reusing the same bank entry on another bill must fail.
 3. On another transfer, choose **Reject transfer** and enter a reason. The original cashier can reopen today's bill under **My bills & payments** and take cash or report a replacement transfer. An admin can record replacement cash on the original bill across dates. Check that the original bill number and inventory stay unchanged.
 4. On a paid receipt, choose **Issue refund**. Set the units to credit on each line, using zero for excluded lines. Only enter sellable product units actually received back. Enter a reason. Choose **Credit only** if the customer is still owed money, then use **Record payout** when paid. Choose cash or bank immediately only if already paid. A LKR 2,000 service refund should produce one credit and one withdrawal without any restock.
+
+## Try Phase 6 in development
+
+The [drawer close and deposits migration](supabase/migrations/20261213084605_drawer_close_and_deposits.sql) follows Phase 5 and is applied to shared development. Use a disposable database for the [sample balances](Flash-Salon-Phase-Plan.md#phase-6). Refresh each screen after changes on another device.
+
+1. In admin **Cash & bank**, use **Set opening balance** once with the studio bank balance immediately before the first bank movement recorded in the app. Existing bank movements are included in the calculated balance. Until setup, bank totals stay blank.
+2. When cash leaves today's open drawer, choose **Record deposit**, enter the amount and unique slip reference, then **Mark cash in transit**. Check that expected cash decreases and the bank balance stays the same. Deposits in transit remain visible across dates and after closing.
+3. Once the bank statement shows the credit, choose **Match bank credit**. Enter the full amount and unique statement transaction ID. Confirmation credits the bank on the confirmation date. A statement entry already used for a customer transfer or deposit cannot be reused.
+4. On Android, open **Cash → Start count**. Checkout and cash movements pause across devices. Submit the physical count. If it differs from expected cash, recount and explain any remaining shortage or overage. Before submitting, staff can cancel counting. After submission only an admin can unlock the drawer, which invalidates the count.
+5. In admin **Cash & bank**, refresh and check who counted, the amount and the explanation. Approve any remaining difference and choose **Close drawer → Confirm close**. The difference posts separately. A closed day cannot reopen. The next opening compares the physical float with the last accepted count and requires a note for a difference.
+6. If the connection drops, use **Check and retry** to resend the original request. After restarting or leaving the screen, refresh the drawer and deposit list before entering anything again.
 
 ## Catalog import format
 
@@ -95,8 +106,8 @@ Test the migrations in staging before production. After checking the selected pr
 | Command | Scope |
 | --- | --- |
 | `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits, timeout recovery, mobile normalization, birthday suggestions, transfer validation and credit balances |
-| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals, competing last-unit checkouts, scheduling conflicts, appointment billing, competing bank verifications, replacement payments, credits, returns and payouts |
+| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits, timeout recovery, mobile normalization, birthday suggestions, transfer validation, credit balances and count review |
+| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals, competing last-unit checkouts, scheduling conflicts, appointment billing, competing bank verifications, replacement payments, credits, returns, payouts, bank matching, deposits, count locking, variance approval and carry-forward |
 | `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
 | `pnpm build` | Admin production build in `apps/admin/dist` |
 | `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |

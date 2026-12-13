@@ -108,7 +108,7 @@ try {
     end $$;
     commit;`,
   )
-  function device() {
+  function device(file = raceFile) {
     return new Promise((resolve, reject) => {
       const child = spawn(
         join(bin, 'psql'),
@@ -124,7 +124,7 @@ try {
           '-v',
           'ON_ERROR_STOP=1',
           '-f',
-          raceFile,
+          file,
         ],
         { stdio: 'inherit', windowsHide: true, env: { ...process.env, PGPASSWORD: password } },
       )
@@ -221,7 +221,58 @@ try {
     ).trim(),
     '1|200000',
   )
-  console.log('Transfers, concurrent verification, replacements, credits, returns and payouts passed.')
+  console.log(
+    'Transfers, concurrent verification, replacements, credits, returns and payouts passed.',
+  )
+  sql('-f', 'tests/phase6.sql')
+  const countFile = join(dir, 'count.sql')
+  const raceSession = sql(
+    '-c',
+    'select id from salon.drawer_sessions where closed_at is null',
+  ).trim()
+  const staffTransaction = `
+    begin;
+    set local role authenticated;
+    set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';`
+  writeFileSync(
+    countFile,
+    staffTransaction +
+      `
+    do $$ begin
+      perform public.count_drawer(gen_random_uuid(),'{"session_id":"${raceSession}","action":"start","revision":0}');
+      perform pg_sleep(0.3);
+    exception when raise_exception then assert sqlerrm like 'Drawer changed%';
+    end $$;
+    commit;`,
+  )
+  writeFileSync(
+    raceFile,
+    staffTransaction +
+      `
+    do $$ begin
+      perform public.issue_invoice(gen_random_uuid(),jsonb_build_object(
+        'bill',jsonb_build_object('session_id','${raceSession}','version',gen_random_uuid(),
+        'lines',jsonb_build_array(jsonb_build_object('item_id',public.catalog_snapshot()#>'{items,1,id}',
+        'provider',public.my_access()->'id','quantity',1,'list_cents',180000,'unit_cents',180000))),
+        'tendered_cents',180000));
+      perform pg_sleep(0.3);
+    exception when raise_exception then assert sqlerrm like 'Cash count%';
+    end $$;
+    commit;`,
+  )
+  assert.deepEqual(await Promise.all([device(countFile), device()]), [0, 0])
+  assert.equal(
+    sql(
+      '-c',
+      `select revision from salon.drawer_sessions where id='${raceSession}'
+    and ((count_cycle is null and salon.expected_cash(id)=710000)
+      or (count_cycle is not null and salon.expected_cash(id)=530000))`,
+    ).trim(),
+    '1',
+  )
+  console.log(
+    'Deposits, balances, recounts, closed sessions, carry-forward and count vs sale passed.',
+  )
   const rows = sql(
     '-c',
     `select json_build_array(p.proname,coalesce(p.proargnames,'{}'),p.proargtypes::regtype[],p.prorettype::regtype)

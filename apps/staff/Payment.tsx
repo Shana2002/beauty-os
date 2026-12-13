@@ -299,6 +299,7 @@ function Replacement({
     report('')
     try {
       const { session } = await loadDrawer(client)
+      if (session?.counting) return report('Cash count in progress. Posting is paused.')
       if (!session || session.business_date !== salonDay())
         return report('Open today’s drawer first.')
       await send(
@@ -519,6 +520,15 @@ export function Payment({
       if (!alive) return
       const policy = settings.parse(config.data)
       enable(policy.transfers_enabled)
+      if (drawer.session?.counting || drawer.closed_today) {
+        setBill(undefined)
+        report(
+          drawer.closed_today
+            ? 'Today’s drawer is closed.'
+            : 'Cash count in progress. Posting is paused.',
+        )
+        return
+      }
       if (!drawer.session || drawer.session.business_date !== policy.today) {
         setBill(undefined)
         report('Open today’s drawer in Cash, then refresh.')

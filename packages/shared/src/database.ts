@@ -6,11 +6,16 @@ export type Database = {
     Views: Record<never, never>
     Functions: {
       book_visit: { Args: { request_key: string, visit: Json }, Returns: string }
+      cash_overview: { Args: { day: string }, Returns: Json }
       catalog_snapshot: { Args: never, Returns: Json }
       checkout_action: { Args: { request_key: string, action: string, payload: Json }, Returns: string }
       checkout_settings: { Args: never, Returns: Json }
+      close_drawer: { Args: { request_key: string, payload: Json }, Returns: string }
+      confirm_deposit: { Args: { request_key: string, payload: Json }, Returns: string }
+      count_drawer: { Args: { request_key: string, payload: Json }, Returns: string }
       customer_visits: { Args: { customer_id: string }, Returns: Json }
       day_schedule: { Args: { day: string }, Returns: Json }
+      dispatch_deposit: { Args: { request_key: string, payload: Json }, Returns: string }
       drawer_status: { Args: never, Returns: Json }
       find_customers: { Args: { search: string, mode: string }, Returns: Json }
       import_catalog: { Args: { request_key: string, items: Json }, Returns: string }
@@ -31,6 +36,7 @@ export type Database = {
       save_customer: { Args: { request_key: string, profile: Json }, Returns: string }
       save_employee: { Args: { request_key: string, profile: Json }, Returns: string }
       set_availability: { Args: { request_key: string, entry: Json }, Returns: string }
+      set_bank_opening: { Args: { request_key: string, payload: Json }, Returns: string }
       stock_history: { Args: { item_id: string }, Returns: Json }
       transaction_history: { Args: { kind: string, search: string }, Returns: Json }
       verify_transfer: { Args: { request_key: string, payload: Json }, Returns: string }

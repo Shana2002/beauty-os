@@ -55,6 +55,7 @@ export function Settlement({
     try {
       if (drawer) {
         const { session } = await loadDrawer(client)
+        if (session?.counting) return report('Cash count in progress. Posting is paused.')
         if (!session) return report('Open today’s drawer before recording cash.')
         command.payload.session_id = session.id
       }

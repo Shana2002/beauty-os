@@ -34,6 +34,7 @@ import {
 } from 'lucide-react-native'
 import { maskMobile, salonDay, dateLabel } from '@flash/shared'
 import { Action, s } from './Controls'
+import { ClosingCount } from './ClosingCount'
 import { PriceEdit, Payment } from './Payment'
 export function Cash({ client, offline }: { client: Client; offline: boolean }) {
   const [drawer, setDrawer] = useState<Drawer>()
@@ -93,6 +94,18 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
       setBusy(false)
     }
   }
+  if (drawer?.session)
+    return (
+      <ClosingCount
+        key={drawer.session.id + drawer.session.revision}
+        client={client}
+        offline={offline}
+        busy={busy}
+        message={message}
+        refresh={refresh}
+        session={drawer.session}
+      />
+    )
   return (
     <ScrollView contentContainerStyle={s.cash} keyboardShouldPersistTaps="handled">
       <View style={s.heading}>
@@ -100,15 +113,8 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
         <Action subtle onPress={refresh} title="Refresh" disabled={busy} />
       </View>
       <View style={s.sheet}>
-        {drawer?.session ? (
-          <>
-            <Text style={s.good}>Drawer open · {drawer.session.business_date}</Text>
-            <Text style={s.label}>Opening float</Text>
-            <Text style={s.title}>{formatLkr(drawer.session.opening_cents)}</Text>
-            <Text style={s.label}>Expected cash</Text>
-            <Text style={s.title}>{formatLkr(drawer.session.expected_cents)}</Text>
-            <Text style={s.meta}>Opened by {drawer.session.opened_by}</Text>
-          </>
+        {drawer?.closed_today ? (
+          <Text style={s.good}>Day closed. The next opening is available tomorrow.</Text>
         ) : drawer ? (
           <>
             <Text style={s.name}>Open the shared drawer</Text>
@@ -121,7 +127,7 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
             <Text style={s.name}>{previous == null ? 'None yet' : formatLkr(previous)}</Text>
           </View>
         )}
-        {drawer && !drawer.session && (
+        {drawer && !drawer.closed_today && (
           <>
             <Text style={s.label}>Counted opening float (LKR)</Text>
             <TextInput
@@ -157,7 +163,7 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
                   Alert.alert(
                     'Confirm opening float',
                     formatLkr(cents) +
-                      ' will open the shared drawer. Only confirm an actual count. Drawer closing is not available yet.',
+                      ' will open the shared drawer. Only confirm an actual count.',
                     [
                       { text: 'Cancel', style: 'cancel' },
                       { text: 'Open drawer', onPress: () => void open() },

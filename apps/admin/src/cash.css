@@ -1,0 +1,63 @@
+.cash-page {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.cash-page .panel {
+  gap: 10px;
+}
+.cash-page h2 {
+  margin: 0 0 6px;
+}
+.cash-page .stat {
+  padding: 7px 0;
+  flex-wrap: wrap;
+}
+.cash-page .stat.total {
+  margin-top: 4px;
+  padding-top: 16px;
+}
+.cash-page .cash-divider {
+  border-top: 1px solid #eee4ea;
+  margin-top: 12px;
+  padding-top: 20px;
+}
+.cash-page .pill {
+  align-self: flex-start;
+}
+.cash-note {
+  font-size: 14px;
+  background: #fff1dc;
+  color: #854409;
+  border-radius: 10px;
+  padding: 14px;
+}
+.cash-note button {
+  margin-top: 12px;
+}
+.cash-note.matched {
+  background: #e5f3ed;
+  color: #116b4e;
+}
+.cash-bank {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cash-actions,
+.cash-deposit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cash-deposit {
+  border-top: 1px solid #eee4ea;
+  padding: 10px 0;
+}
+.cash-page .toggle {
+  line-height: 1.5;
+}
+.cash-page .toggle input {
+  flex: none;
+}

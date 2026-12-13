@@ -8,7 +8,6 @@ import {
   Plus,
   Scissors,
   Upload,
-  RefreshCw,
 } from 'lucide-react'
 import {
   findItems,
@@ -16,14 +15,12 @@ import {
   importRows,
   itemData,
   loadCatalog,
-  loadDrawer,
   parseLkr,
   sampleCatalog,
   stockHistory,
   businessTimeZone,
   type CatalogItem,
   type Client,
-  type Drawer,
 } from '@flash/shared'
 import './catalog.css'
 
@@ -651,72 +648,5 @@ function StockPanel({ client, item, done }: { client: Client; item: CatalogItem;
         </section>
       </div>
     </div>
-  )
-}
-
-export function CashPage({ client }: { client: Client }) {
-  const [drawer, set] = useState<Drawer>()
-  const [failed, fail] = useState(false)
-  const [key, refresh] = useState(0)
-  useEffect(() => {
-    let alive = true
-    fail(false)
-    loadDrawer(client)
-      .then((d) => {
-        if (alive) set(d)
-      })
-      .catch(() => {
-        if (alive) fail(true)
-      })
-    return () => {
-      alive = false
-    }
-  }, [client, key])
-  return (
-    <>
-      <header>
-        <h1>Cash &amp; bank</h1>
-        <button onClick={() => refresh(key + 1)}>
-          <RefreshCw size={16} />
-          Refresh
-        </button>
-      </header>
-      <section className="panel">
-        <h2>Cash drawer</h2>
-        {failed ? (
-          <p role="alert">Unable to load the drawer. Refresh to try again.</p>
-        ) : !drawer ? (
-          <p>Checking drawer…</p>
-        ) : (
-          <>
-            {drawer.session ? (
-              <>
-                <div className="movement">
-                  <span>Expected cash</span>
-                  <strong>{formatLkr(drawer.session.expected_cents)}</strong>
-                </div>
-                <div className="movement">
-                  <span>Opening float</span>
-                  <strong>{formatLkr(drawer.session.opening_cents)}</strong>
-                </div>
-                <p>
-                  Opened by {drawer.session.opened_by} on {drawer.session.business_date}
-                </p>
-              </>
-            ) : (
-              <p>The drawer is closed. Staff can open it from Cash on Android.</p>
-            )}
-            <div className="movement">
-              <span>Last accepted close</span>
-              <strong>
-                {drawer.previous_close_cents === null
-                  ? 'No previous close'
-                  : formatLkr(drawer.previous_close_cents)}
-              </strong>
-            </div>
-          </>
-        )}
-      </section>
-    </>
   )
 }

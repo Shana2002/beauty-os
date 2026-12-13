@@ -121,6 +121,7 @@ export function Expenses({
     confirm('')
     try {
       const session = source === 'drawer' ? (await loadDrawer(client)).session : null
+      if (session?.counting) return report('Cash count in progress. Posting is paused.')
       if (source === 'drawer' && session?.business_date !== config?.today) {
         report('Open today’s drawer in Cash before posting.')
         return

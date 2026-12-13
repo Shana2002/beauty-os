@@ -106,11 +106,13 @@ The shared development database has both the screen details and transfer migrati
 **Pass when** a pending LKR 3,900 sale produces one stock deduction and zero collections. Verification adds LKR 3,900 to bank exactly once. Reject duplicate matches, including attempts on another invoice. In a separate run, reject the transfer and collect cash against the same bill. Refund the LKR 2,000 service bill from page 84 and verify one credit, one cash payout and no stock change.
 
 <a id="phase-6"></a>
-## Phase 6 · Deposits, counting and day close
+## Phase 6 · Deposits, counting and day close · In progress
 
-- [ ] Use `dispatch_deposit` to move money from drawer to transit under one deposit ID and slip reference. Keep unmatched deposits visible overnight. Use `confirm_deposit` to move the same amount from transit to bank after matching the credit.
-- [ ] Show the expected cash breakdown. Let staff submit a count and let admins review the difference. Lock the drawer during counting and invalidate the count if a movement changes it.
-- [ ] Add recount, explanation and admin approval for variances. Post an accepted difference separately. Use `close_drawer` to lock the session and carry the accepted amount into the next opening once.
+The migration is applied to shared development. Local tests cover the sample balances, deposit matching, overnight confirmation, a sale racing a count, variance approval and the next opening. The signed-in staff and admin walkthrough on phone and tablet remains open.
+
+- [x] Use `dispatch_deposit` to move money from drawer to transit under one deposit ID and slip reference. Keep unmatched deposits visible overnight. Use `confirm_deposit` to move the same amount from transit to bank after matching the credit.
+- [x] Show the expected cash breakdown. Let staff submit a count and let admins review the difference. Lock the drawer during counting and invalidate the count if a movement changes it.
+- [x] Add recount, explanation and admin approval for variances. Post an accepted difference separately. Use `close_drawer` to lock the session and carry the accepted amount into the next opening once.
 
 **Reconcile a fresh sample day** using section 05 and pages 88–91. All amounts are LKR.
 

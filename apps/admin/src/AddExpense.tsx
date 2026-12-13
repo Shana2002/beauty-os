@@ -49,6 +49,7 @@ export function AddExpense({
           return
         }
         const session = source === 'drawer' ? (await loadDrawer(client)).session : null
+        if (session?.counting) return report('Cash count in progress. Posting is paused.')
         if (source === 'drawer' && session?.business_date !== policy.today) {
           report('Open today’s drawer in Cash & bank before posting.')
           return

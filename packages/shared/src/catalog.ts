@@ -86,32 +86,11 @@ export const stockHistory = z.array(
     employee: z.string(),
   }),
 )
-export const drawerStatus = z.object({
-  opening_key: z.uuid(),
-  previous_close_cents: z.int().nonnegative().nullable(),
-  session: z
-    .object({
-      id: z.uuid(),
-      business_date: z.string(),
-      opened_by: z.string(),
-      opened_at: z.string(),
-      opening_cents: z.int().nonnegative(),
-      expected_cents: z.int(),
-    })
-    .nullable(),
-})
-export type Drawer = z.infer<typeof drawerStatus>
 export async function loadCatalog(client: Client) {
   const { data, error } = await client.rpc('catalog_snapshot')
   if (error) throw error
   return catalogSnapshot.parse(data)
 }
-export async function loadDrawer(client: Client) {
-  const { data, error } = await client.rpc('drawer_status')
-  if (error) throw error
-  return drawerStatus.parse(data)
-}
-
 export function findItems(items: CatalogItem[], query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/)
   return items.filter((i) =>

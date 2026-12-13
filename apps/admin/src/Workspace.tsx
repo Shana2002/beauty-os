@@ -33,7 +33,8 @@ import { AppointmentsPage } from './Appointments'
 import { CustomersPage } from './Customers'
 import { Transactions } from './Transactions'
 import { Brand } from './main'
-import { CatalogPage, CashPage } from './Catalog'
+import { CatalogPage } from './Catalog'
+import { CashPage } from './CashPage'
 
 const links = [
   ['Overview', LayoutGrid],
