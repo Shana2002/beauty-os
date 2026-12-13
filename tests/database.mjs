@@ -1,6 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { openSync, closeSync } from 'node:fs'
+import { ownerReport, reportTotals, reportCsv, topics } from '../packages/shared/src/reports.ts'
+import { archiveReceipts, verifyReceipts } from '../scripts/receipts.mjs'
+import { openSync, closeSync, cpSync } from 'node:fs'
 import { randomBytes, randomInt } from 'node:crypto'
 import {
   existsSync,
@@ -19,7 +21,7 @@ const bin =
 const port = String(randomInt(49152, 64000))
 mkdirSync('.local', { recursive: true })
 const dir = mkdtempSync(resolve('.local/test-'))
-const db = join(dir, 'pg')
+let db = join(dir, 'pg')
 const password = randomBytes(24).toString('hex')
 let server
 const pwfile = join(dir, 'password')
@@ -53,6 +55,80 @@ const sql = (...args) =>
     'ON_ERROR_STOP=1',
     ...args,
   )
+async function startServer() {
+  server = spawn(join(bin, 'postgres'), ['-D', db, '-F', '-h', '127.0.0.1', '-p', port], {
+    stdio: 'inherit',
+    windowsHide: true,
+  })
+  for (let i = 0; i < 100; i++) {
+    await delay(100)
+    if (server.exitCode !== null) throw new Error('Test database failed to start')
+    if (
+      existsSync(join(db, 'postmaster.pid')) &&
+      readFileSync(join(db, 'postmaster.pid'), 'utf8').includes('ready')
+    )
+      break
+  }
+}
+
+function snapshot() {
+  return sql(
+    '-c',
+    `set role authenticated;
+    set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
+    select public.owner_report('2024-01-01',true)-'as_of';
+    reset role;
+    select md5(string_agg(salon.receipt(id)::text,'|' order by number)) from salon.invoices;
+    select item_id,sum(units) from salon.stock_moves group by item_id order by item_id;
+    select business_date,salon.expected_cash(id),accepted_cents from salon.drawer_sessions order by business_date;
+    select account,sum(amount_cents) from salon.money_moves group by account order by account;
+    select name from storage.objects where bucket_id='receipts' order by name`,
+  )
+}
+
+async function recoveryDrill() {
+  const original = snapshot()
+  const names = sql(
+    '-c',
+    "select name from storage.objects where bucket_id='receipts' order by name",
+  )
+    .trim()
+    .split('\n')
+  assert(names[0])
+  // The local Supabase fixture stores metadata only. Supply deterministic
+  // private bytes separately using the same archive code as the hosted job.
+  const bytes = (name) => Buffer.from('Private test receipt ' + name)
+  const archive = join(dir, 'archive')
+  const restored = join(dir, 'restored-files')
+  const count = await archiveReceipts(
+    {
+      list: async () => ({ data: names.map((name) => ({ name, id: name })) }),
+      download: async (name) => ({ data: new Blob([bytes(name)]) }),
+    },
+    archive,
+  )
+  assert.equal(count, names.length)
+  const stopped = new Promise((resolve) => server.once('exit', resolve))
+  run('pg_ctl', '-D', db, '-m', 'fast', '-w', 'stop')
+  await stopped
+  const backup = join(dir, 'cold-copy')
+  cpSync(db, backup, { recursive: true })
+  db = join(dir, 'restored-db')
+  cpSync(backup, db, { recursive: true })
+  await startServer()
+  assert.equal(snapshot(), original)
+  verifyReceipts(archive, restored)
+  const entries = verifyReceipts(restored)
+  assert.deepEqual(
+    entries.map((e) => e.name),
+    names,
+  )
+  for (const [i, name] of names.entries())
+    assert.deepEqual(readFileSync(join(restored, i + '.bin')), bytes(name))
+  console.log(
+    'Isolated recovery matched reports, receipts, stock, drawer balances and private file bytes.',
+  )
+}
 try {
   run(
     'initdb',
@@ -68,19 +144,7 @@ try {
     'scram-sha-256',
     '--pwfile=' + pwfile,
   )
-  server = spawn(join(bin, 'postgres'), ['-D', db, '-F', '-h', '127.0.0.1', '-p', port], {
-    stdio: 'inherit',
-    windowsHide: true,
-  })
-  for (let i = 0; i < 100; i++) {
-    await delay(100)
-    if (server.exitCode !== null) throw new Error('Test database failed to start')
-    if (
-      existsSync(join(db, 'postmaster.pid')) &&
-      readFileSync(join(db, 'postmaster.pid'), 'utf8').includes('ready')
-    )
-      break
-  }
+  await startServer()
   sql('-f', 'tests/supabase-fixture.sql')
   for (const f of readdirSync('supabase/migrations')
     .filter((f) => f.endsWith('.sql'))
@@ -176,12 +240,19 @@ try {
     begin;
     set local role authenticated;
     set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}';
-    do $$ begin
-      perform public.book_visit(gen_random_uuid(),jsonb_build_object(
+    do $$ declare
+      key uuid:=gen_random_uuid();
+      payload jsonb:=jsonb_build_object(
         'day',public.checkout_settings()->'today','start','15:00',
         'customer_id',public.find_customers('Maya','search')->0->'id',
         'lines',jsonb_build_array(jsonb_build_object('item_id',public.catalog_snapshot()->'items'->1->'id',
-          'employee_id',public.my_access()->'id'))));
+          'employee_id',public.my_access()->'id')));
+    begin
+      begin
+        perform public.book_visit(key,payload);
+      exception when deadlock_detected then
+        perform public.book_visit(key,payload);
+      end;
       perform pg_sleep(0.3);
     exception when exclusion_violation then null;
     end $$;
@@ -273,6 +344,21 @@ try {
   console.log(
     'Deposits, balances, recounts, closed sessions, carry-forward and count vs sale passed.',
   )
+  sql('-f', 'tests/phase7.sql')
+  console.log('Both owner examples, Colombo settlement cutoff, reversal and lost device passed.')
+  const report = ownerReport.parse(
+    JSON.parse(
+      sql(
+        '-c',
+        `set role authenticated;
+      set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
+      select public.owner_report('2024-01-31',true)`,
+      ),
+    ),
+  )
+  assert.equal(reportTotals(report).remaining, 2850000)
+  for (const topic of topics) assert(reportCsv(report, topic, true).includes('2024-01-31'))
+  await recoveryDrill()
   const rows = sql(
     '-c',
     `select json_build_array(p.proname,coalesce(p.proargnames,'{}'),p.proargtypes::regtype[],p.prorettype::regtype)

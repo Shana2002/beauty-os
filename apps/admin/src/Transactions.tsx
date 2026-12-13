@@ -28,8 +28,10 @@ const date = (time: string) =>
 export function Transactions({
   client,
   kind,
+  initialRecord,
   cash,
 }: {
+  initialRecord?: string
   cash: () => void
   client: Client
   kind: 'bills' | 'expenses'
@@ -130,7 +132,7 @@ export function Transactions({
       report('Unable to download this receipt. Check access and try again.')
     }
   }
-  const [view, open] = useState('')
+  const [view, open] = useState(initialRecord ?? '')
   const [filter, filterBy] = useState('')
   const [day, change] = useState(() => salonDay())
   useEffect(() => {

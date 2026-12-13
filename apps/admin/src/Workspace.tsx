@@ -34,6 +34,7 @@ import { CustomersPage } from './Customers'
 import { Transactions } from './Transactions'
 import { Brand } from './main'
 import { CatalogPage } from './Catalog'
+import { Reports, type ReportLink } from './Reports'
 import { CashPage } from './CashPage'
 
 const links = [
@@ -78,7 +79,9 @@ export function Workspace({ me, client, logout }: Props) {
       active = false
     }
   }, [refresh, client])
-  function go(page: string) {
+  const [link, setLink] = useState<ReportLink>({})
+  function go(page: string, target: ReportLink = {}) {
+    setLink(target)
     select(page)
     edit(undefined)
     notify('')
@@ -92,18 +95,6 @@ export function Workspace({ me, client, logout }: Props) {
           {links.map(([name, Icon]) => (
             <button
               key={name}
-              disabled={
-                ![
-                  'Overview',
-                  'Appointments',
-                  'Customers',
-                  'Employees',
-                  'Catalog',
-                  'Cash & bank',
-                  'Bills & payments',
-                  'Expenses',
-                ].includes(name)
-              }
               aria-current={section === name ? 'page' : undefined}
               onClick={() => go(name)}
             >
@@ -130,11 +121,12 @@ export function Workspace({ me, client, logout }: Props) {
       </aside>
       <main>
         {section === 'Appointments' ? (
-          <AppointmentsPage client={client} />
+          <AppointmentsPage initialDay={link.day} client={client} />
         ) : section === 'Customers' ? (
           <CustomersPage client={client} />
         ) : section === 'Bills & payments' || section === 'Expenses' ? (
           <Transactions
+            initialRecord={link.record}
             cash={() => go('Cash & bank')}
             key={section}
             client={client}
@@ -143,32 +135,35 @@ export function Workspace({ me, client, logout }: Props) {
         ) : section === 'Catalog' ? (
           <CatalogPage client={client} />
         ) : section === 'Cash & bank' ? (
-          <CashPage client={client} />
-        ) : section === 'Overview' ? (
+          <CashPage initialDay={link.day} client={client} />
+        ) : section === 'Overview' || section === 'Reports' ? (
           <>
-            <header>
-              <h1>Overview</h1>
-              <button className="primary" onClick={() => go('Employees')}>
-                Manage employees <ChevronRight size={17} />
-              </button>
-            </header>
-            <section className="panel">
-              <h2>Team access</h2>
-              {counts && (
-                <div className="metrics">
-                  {[
-                    ['Active employees', counts.active],
-                    ['Linked accounts', counts.accounts],
-                    ['Awaiting invitation', counts.pending],
-                  ].map(([name, count]) => (
-                    <button key={name} onClick={() => go('Employees')}>
-                      {name}
-                      <b>{count}</b>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
+            <Reports
+              key={section}
+              client={client}
+              overview={section === 'Overview'}
+              link={link}
+              go={go}
+            />
+            {section === 'Overview' && (
+              <section className="panel">
+                <h2>Team access</h2>
+                {counts && (
+                  <div className="metrics">
+                    {[
+                      ['Active employees', counts.active],
+                      ['Linked accounts', counts.accounts],
+                      ['Awaiting invitation', counts.pending],
+                    ].map(([name, count]) => (
+                      <button key={name} onClick={() => go('Employees')}>
+                        {name}
+                        <b>{count}</b>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </>
         ) : editor !== undefined ? (
           <Editor

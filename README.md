@@ -1,6 +1,12 @@
 # Flash Salon Studio
 
-Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. Phase 6 adds deposits, counts and drawer closing. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. Phase 6 adds deposits, counts and drawer closing. Phase 7 adds owner reports, exports and a [recovery drill](docs/recovery.md). See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+
+## Owner reports
+
+Sign in as an administrator with MFA. Overview opens on the Colombo business day. Choose **View report** for the daily summary or **Monthly** for a calendar month through its last available day. Refresh for the latest postings. Select a category and use **CSV** or **Print / PDF** to export that view. Save exports to protected storage.
+
+Issued sales and credits use posting dates. Collections use settlement dates and deduct payouts when paid. Unpaid bills and deposits in transit use the period cutoff. Opening a source record shows its latest status. Categories, stock thresholds and booking statuses use the current catalog or calendar. Employee completion is completed bookings divided by all bookings assigned to that person. Collections less expenses excludes product costs and other profit adjustments.
 
 ## Run locally
 
@@ -91,7 +97,7 @@ Use a different Supabase project for development, staging and production. Both c
 | `VITE_SUPABASE_PUBLISHABLE_KEY` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Local key | Staging key | Live key |
 | Edge Function `ADMIN_ORIGIN` | http://localhost:5173 | Staging web origin | Live web origin |
 
-For each hosted project, disable public signup and anonymous sign-in, enable email/password sign-in, confirmations and TOTP enrollment and verification. Set the password minimum to 12. Set the Auth site URL to the admin origin and allow its exact `/welcome` redirect. Configure SMTP. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Set `ADMIN_ORIGIN` without a trailing slash. Only the Edge runtime uses the service role.
+For each hosted project, disable public signup and anonymous sign-in, enable email/password sign-in, confirmations and TOTP enrollment and verification. Set the password minimum to 12. Set the Auth site URL to the admin origin and allow its exact `/welcome` redirect. Configure SMTP. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Set `ADMIN_ORIGIN` without a trailing slash. Keep privileged keys confined to the Edge runtime and the separate backup runner.
 
 Test the migrations in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. The two invitation transport migrations record a temporary setup step on the initial hosted project. Fresh projects skip it before an owner exists. Neither migration sends mail.
 

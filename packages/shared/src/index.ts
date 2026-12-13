@@ -8,6 +8,7 @@ export * from './cash.ts'
 export * from './checkout.ts'
 export * from './visits.ts'
 export * from './display.ts'
+export * from './reports.ts'
 export type Client = SupabaseClient<Database>
 export const businessTimeZone = 'Asia/Colombo'
 export const idleMs = 5 * 60 * 1000

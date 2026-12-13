@@ -129,10 +129,12 @@ The migration is applied to shared development. Local tests cover the sample bal
 <a id="phase-7"></a>
 ## Phase 7 · Reports, access tests and recovery
 
-- [ ] Build Overview with sales, expected cash, bank receipts, unpaid bills and upcoming bookings. Link each figure to its underlying records.
-- [ ] Deliver daily and monthly views for sales, collections, expenses, cash and bank, employee activity and product movements. Include filtered CSV and printable PDF exports. Attribute service revenue per performer and track the cashier separately.
-- [ ] Group by Asia/Colombo business date. Use posting dates for sales and credits and settlement dates for collections. Check a 31 January sale settled on 1 February, same-day reversals and outstanding balances at month end.
+- [x] Build Overview with sales, expected cash, bank receipts, unpaid bills and upcoming bookings. Link each figure to its underlying records.
+- [x] Deliver daily and monthly views for sales, collections, expenses, cash and bank, employee activity and product movements. Include filtered CSV and printable PDF exports. Attribute service revenue per performer and track the cashier separately.
+- [x] Group by Asia/Colombo business date. Use posting dates for sales and credits and settlement dates for collections. Check a 31 January sale settled on 1 February, same-day reversals and outstanding balances at month end.
 - [ ] Repeat access, concurrency, retry and lost-device tests against staging. Verify private receipt access. Configure daily database backups and a separate copy of private files. Restore both in isolation and compare receipts, stock and cash with the originals. Repeat the exercise quarterly.
+
+**Shared development.** The [owner reporting migration](supabase/migrations/20261213091509_owner_reports.sql) is applied. Both example days reconciled locally. The disposable PostgreSQL drill covers roles, lost sessions, receipt policies, races, retries and recovery of database records and synthetic private files. Follow the [hosted backup and recovery runbook](docs/recovery.md) to complete the staging and quarterly checks.
 
 **Use two reporting examples.** The plan and prototype illustrate different points in the day. Treat the pending bill as an additional test transaction.
 

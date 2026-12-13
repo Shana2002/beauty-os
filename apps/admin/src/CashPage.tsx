@@ -28,9 +28,9 @@ const stamp = (time: string) =>
     timeStyle: 'short',
   })
 
-export function CashPage({ client }: { client: Client }) {
+export function CashPage({ client, initialDay }: { client: Client; initialDay?: string }) {
   const [data, set] = useState<CashOverview>()
-  const [day, select] = useState('')
+  const [day, select] = useState(initialDay ?? '')
   const [tick, reload] = useState(0)
   const [loading, load] = useState(true)
   const [error, report] = useState('')

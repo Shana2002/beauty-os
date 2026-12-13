@@ -24,6 +24,7 @@ export type Database = {
       list_employees: { Args: never, Returns: Json }
       my_access: { Args: never, Returns: Json }
       open_drawer: { Args: { request_key: string, opening: Json }, Returns: string }
+      owner_report: { Args: { day: string, monthly: boolean }, Returns: Json }
       owner_summary: { Args: never, Returns: Json }
       posting_result: { Args: { request_key: string, operation: string, payload: Json }, Returns: Json }
       price_queue: { Args: never, Returns: Json }

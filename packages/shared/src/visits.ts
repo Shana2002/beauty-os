@@ -278,9 +278,13 @@ export async function bookVisit(client: Client, key: string, input: Booking) {
     input.day < salonDay()
   )
     throw Error('Choose a customer, service, date and start time.')
-  const { data, error } = await client.rpc('book_visit', { request_key: key, visit: input })
-  if (error) throw error
-  return data
+  // Simultaneous inserts at the slot exclusion constraint can deadlock.
+  // PostgreSQL rolled back the victim. Retry once to get the final slot decision.
+  const args = { request_key: key, visit: input }
+  let result = await client.rpc('book_visit', args)
+  if (result.error?.code === '40P01') result = await client.rpc('book_visit', args)
+  if (result.error) throw result.error
+  return result.data
 }
 export async function changeVisit(
   client: Client,

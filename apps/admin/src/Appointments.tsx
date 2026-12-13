@@ -24,8 +24,8 @@ import {
 import { useCustomers } from './Customers'
 
 type Run = (task: () => Promise<void>) => Promise<void>
-export function AppointmentsPage({ client }: { client: Client }) {
-  const [day, go] = useState(() => salonDay())
+export function AppointmentsPage({ client, initialDay }: { client: Client; initialDay?: string }) {
+  const [day, go] = useState(() => initialDay ?? salonDay())
   const [tick, reload] = useState(0)
   const [data, show] = useState<Schedule>()
   const [services, list] = useState<CatalogItem[]>([])
