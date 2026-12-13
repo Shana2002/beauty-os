@@ -1,30 +1,93 @@
+<img src="apps/staff/assets/flash-salon.png" alt="Flash Salon Studio logo" width="88" />
+
 # Flash Salon Studio
 
-Flash Salon Studio has an Expo Android staff app, a Vite admin portal and a shared Supabase backend. Phase 1 covers staff access and invitations. Phase 2 adds the catalog, inventory, drawer opening and walk-in drafts. Phase 3 adds cash checkout, price approvals, bill history and paid expenses. Phase 4 connects customer profiles and staff calendars to checkout. Phase 5 adds bank transfers, verification, credits and refunds. Phase 6 adds deposits, counts and drawer closing. Phase 7 adds owner reports, exports and a [recovery drill](docs/recovery.md). See the [delivery plan](Flash-Salon-Phase-Plan.md) and [catalog screens](Flash-Salon-UI.pdf#page=94).
+[![CI on main](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml)
 
-## Builds and releases
+Flash Salon Studio manages appointments, checkout, stock and daily cash reconciliation for a salon in Kochchikade, Sri Lanka. The Android staff app and web admin portal share a Supabase backend. Both use LKR and the Asia/Colombo business day.
 
-[CI, Vercel and Android setup](docs/deployment.md) covers required settings, deployment checks and APK signing. See the [Android 1.0.1 release notes](release-notes/1.0.1.md) for installation and upgrade instructions.
+**[Download the Android APK · 1.0.1](https://github.com/Shana2002/flash-salon-app/releases/download/v1.0.1-dev.1/Flash-Salon-Studio-1.0.1-development.apk)** · [Release notes](https://github.com/Shana2002/flash-salon-app/releases/tag/v1.0.1-dev.1) · [SHA-256 checksum](https://github.com/Shana2002/flash-salon-app/releases/download/v1.0.1-dev.1/Flash-Salon-Studio-1.0.1-development.apk.sha256)
 
-## Owner reports
+> [!IMPORTANT]
+> This APK is a **development prerelease**. It connects to the shared development database. Use a test staff account and fictional customer details. Other testers can see changes you make.
 
-Sign in as an administrator with MFA. Overview opens on the Colombo business day. Choose **View report** for the daily summary or **Monthly** for a calendar month through its last available day. Refresh for the latest postings. Select a category and use **CSV** or **Print / PDF** to export that view. Save exports to protected storage.
+[Install the APK](#install-the-android-app) · [Run locally](#run-locally) · [Try the workflows](#development-walkthroughs) · [Run checks](#check-the-implementation) · [Deploy](#builds-and-releases)
 
-Issued sales and credits use posting dates. Collections use settlement dates and deduct payouts when paid. Unpaid bills and deposits in transit use the period cutoff. Opening a source record shows its latest status. Categories, stock thresholds and booking statuses use the current catalog or calendar. Employee completion is completed bookings divided by all bookings assigned to that person. Collections less expenses excludes product costs and other profit adjustments.
+| Component | What you can do |
+| --- | --- |
+| [Android staff app](apps/staff) · Expo and React Native | Book visits, take payments, record expenses and submit drawer counts on a phone or tablet. |
+| [Admin portal](apps/admin) · React and Vite | Manage employees, prices and stock, verify transfers, issue refunds, close drawers and export reports. |
+| [Shared package](packages/shared) · TypeScript | Validate data and share checkout, scheduling, cash and reporting logic between clients. |
+| [Supabase backend](supabase) | Enforce access, store transactions and private receipts, and send employee invitations. |
+
+## Install the Android app
+
+1. Download the APK and checksum above. In PowerShell, run `Get-FileHash .\Flash-Salon-Studio-1.0.1-development.apk -Algorithm SHA256` in the download folder and compare the result with the checksum.
+2. Open the APK on an Android 7.0 or newer device. Choose **Install**, or **Update** if you have the previous 1.0.0 development build.
+3. Sign in with an invited staff account. The APK runs without Expo Go or a local development server. To use your own local database, [run from source](#run-locally).
+
+[Version 1.0.1](release-notes/1.0.1.md) adds the Flash launcher icon, startup screen and in-app branding. Developed by [bytelooptechnologies.com](https://bytelooptechnologies.com).
 
 ## Run locally
 
-Use Node 24, pnpm 10, Supabase CLI 3, Docker and an Android emulator or device. From the workspace root run `pnpm install --frozen-lockfile`, then `supabase start`. New local projects apply the migrations in `supabase/migrations`. For an existing local stack, apply pending migrations with `supabase migration up --local`.
+Use Node.js 24, pnpm 10.34.9, Supabase CLI 3, Docker and an Android emulator or device. Run these commands from the repository root.
 
-1. Use `supabase status` to locate Studio, the local email inbox, the API URL and the publishable key. Set the publishable key in `apps/admin/.env` and `apps/staff/.env`. If either file is missing, copy the adjacent `.env.example` to `.env`. Android emulators reach the host at `10.0.2.2`. On a physical device use a reachable development URL.
-2. In the Studio SQL editor, replace the sample address in [bootstrap.sql](supabase/bootstrap.sql) and run it once. This reserves the first owner profile. Keep the real address out of source control. Skip this step if the project already has an owner.
-3. Start `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff` in separate terminals. Open `http://localhost:5173` and use the Expo terminal to launch Android.
-4. In Studio, open **Authentication → Users → Invite user** and invite the reserved address. Open the invitation in the local inbox on the same computer as the admin app. Set a password of at least 12 characters, sign in as the owner, scan the TOTP setup code with an authenticator and verify. In Employees choose Invite employee. Choose **No login** to keep someone on the roster without an Auth account, or choose **Staff** and enter their email.
-5. For local testing use the local inbox to open the invitation. The admin site's `/welcome` page lets the employee set their password. Staff then sign in on Android. Admins sign in on the web and enroll in MFA.
+```sh
+pnpm install --frozen-lockfile
+supabase start
+supabase status
+```
 
-## Try Phase 2 in development
+New local projects apply the [database migrations](supabase/migrations) on startup. For an existing local stack, run `supabase migration up --local` to apply pending migrations.
 
-Apply the [catalog and drawer migration](supabase/migrations/20261212163453_catalog_and_drawer.sql) to the development database before using the new screens. Start with a test database for drawer opening. An open session blocks additional openings, including the next day. Use the [Phase 6 closing workflow](#try-phase-6-in-development) to close it.
+### Configure both clients
+
+Copy each example to the indicated path if the file is missing. Use the **publishable key** from `supabase status` in both files. Keep `.env` files out of Git.
+
+| Client | Example | Local file | Default API URL |
+| --- | --- | --- | --- |
+| Admin | [Admin template](apps/admin/.env.example) | `apps/admin/.env` | `http://127.0.0.1:54321` |
+| Staff | [Staff template](apps/staff/.env.example) | `apps/staff/.env` | `http://10.0.2.2:54321` |
+
+The staff URL reaches the host from the Android emulator. For a physical device, set `EXPO_PUBLIC_SUPABASE_URL` to a development URL reachable from the device.
+
+### Start the apps and invite the first users
+
+1. Open the local Studio URL from `supabase status`. If the project has no owner, paste [bootstrap.sql](supabase/bootstrap.sql) into the SQL editor, replace the sample address there and run it once. This reserves the first owner profile.
+2. In three separate terminals, run `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff`. Open [the local admin portal](http://localhost:5173) and use the Expo terminal to launch Android.
+3. In Studio, choose **Authentication → Users → Invite user** and invite the reserved address. Open the link in the local email inbox on the admin computer. Set a password of at least 12 characters, scan the setup QR code with an authenticator app and verify the code to finish administrator sign-in.
+4. In the portal, choose **Employees → Invite employee**. Choose **Staff** and enter the employee’s email. For a scheduling-only profile, choose **No login**.
+5. Open the staff invitation in the local inbox and set the password on the portal’s `/welcome` page. Staff sign in on Android. Administrators sign in on the web with MFA.
+
+## Builds and releases
+
+| Workflow | Trigger | Result |
+| --- | --- | --- |
+| [CI](.github/workflows/ci.yaml) | Branch pushes, pull requests and manual runs | Checks types, runs unit and database tests, builds the portal and bundles the Android app. |
+| [Vercel deployment](.github/workflows/deploy.yaml) | Successful CI on `main` | Builds the portal with production settings and deploys `apps/admin/dist`. |
+| [Android development APK](.github/workflows/android.yaml) | Manual run on `main` | Creates a signed APK, checksum and release notes as a GitHub Actions artifact. |
+
+**Vercel setup.** Add `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub repository secrets. Configure the production Supabase URL, publishable key and environment in Vercel. When all three secrets are absent, CI can pass with deployment skipped. Check the deployment job for the published URL.
+
+**Android releases.** Configure the `android-development` environment, then choose **Actions → Android development APK → Run workflow**. Download the artifact within 14 days. Publishing a [GitHub release](https://github.com/Shana2002/flash-salon-app/releases) is a separate step.
+
+See [deployment and signing instructions](docs/deployment.md) for the full configuration. Before launch, complete the [hosted recovery drill](docs/recovery.md) and [device pilot](Flash-Salon-Phase-Plan.md#phase-8).
+
+## Development walkthroughs
+
+Use disposable data for these checks. The examples use different opening balances and stock counts. Start each scenario with the stated values. See the [delivery plan](Flash-Salon-Phase-Plan.md) and [screen reference](Flash-Salon-UI.pdf) for the full sequence.
+
+[Catalog and stock](#catalog-and-stock) · [Cash checkout](#cash-checkout) · [Appointments](#customers-and-appointments) · [Transfers and refunds](#transfers-and-refunds) · [Drawer closing](#deposits-and-drawer-closing) · [Owner reports](#owner-reports)
+
+<a id="phase-35-screen-layouts"></a>
+
+Staff screens show a list and a detail pane at widths of 760 dp or more. On phones, tap a row to open the next step and use the back arrow to return. Open the staff avatar for account controls and receipt history.
+
+<a id="try-phase-2-in-development"></a>
+
+### Catalog and stock
+
+An open drawer blocks additional openings, including the next day. Use the [closing workflow](#deposits-and-drawer-closing) to close it.
 
 1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
 2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
@@ -32,13 +95,11 @@ Apply the [catalog and drawer migration](supabase/migrations/20261212163453_cata
 4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out.
 5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
 
-## Phase 3–5 screen layouts
+<a id="try-phase-3-in-development"></a>
 
-The [screen map](Flash-Salon-Phase-Plan.md) links to the corresponding [UI reference](Flash-Salon-UI.pdf). Staff screens show a list and a detail pane at widths of 760 dp or more. On phones, tap a row to open the next step and use the back arrow to return. Open the staff avatar for account controls and receipt history. Admins verify transfers and issue refunds in **Bills & payments**.
+### Cash checkout
 
-## Try Phase 3 in development
-
-Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_checkout.sql) after Phase 2. Install the updated dependencies and rebuild any custom Android development client for the new Expo modules. Use fresh development data for each layout. The drawer must be open for the current Colombo date. Staff can count an earlier day's open drawer and an admin can close it before the next opening.
+The drawer must be open for the current Colombo date. Staff can count an earlier day's open drawer and an admin can close it before the next opening.
 
 1. Activate both sample items, starting with 12 bottles. In **Cash**, open with LKR 5,000. Add one wash and one oil to a walk-in. On a phone, select **View bill**.
 2. Edit the wash, enter 2,100 and “Extra styling time”, then choose **Apply changes**. Check the total of LKR 3,900. Select **Take payment** and **Request approval**.
@@ -47,9 +108,11 @@ Apply the [cash checkout migration](supabase/migrations/20261212180717_cash_chec
 5. In **Expenses → Add expense**, record LKR 2,500 from the drawer for supplies. Optionally attach a JPEG, PNG or PDF up to 5 MB. Review the receipt in admin **Expenses**. Expected cash stays at LKR 6,400 after review. A reversal requires a reason and adds an offsetting movement to the original source. Bank expenses affect only the bank ledger.
 6. Disconnect with an unsent cart. Check that the cart survives and posting is disabled. Reconnect and refresh. For an unconfirmed posting, use **Check payment and retry** or **Check expense and retry**. Both look up the original request before resubmitting the same input. Drafts and retry keys live in memory only. After a restart, sign-out or inactivity lock, check history before entering a transaction again.
 
-## Try Phase 4 in development
+<a id="try-phase-4-in-development"></a>
 
-Apply the [customer and appointment migration](supabase/migrations/20261212190053_customers_and_visits.sql) after cash checkout, then apply the [screen details migration](supabase/migrations/20261213074750_screen_details.sql) for customer names on bills, visit counts and masked calendar contact details. Use a test project with today's drawer open for payment checks. The calendar uses Asia/Colombo time. Supabase Realtime publishes a counter from `public.calendar_revision`. A change prompts both apps to fetch the selected day with their own access checks. The calendar also checks once a minute.
+### Customers and appointments
+
+Use a test project with today's drawer open for payment checks. The calendar uses Asia/Colombo time. Supabase Realtime publishes a counter from `public.calendar_revision`. A change prompts both apps to fetch the selected day with their own access checks. The calendar also checks once a minute.
 
 1. Open **Customers** on either app and save a name and mobile. Try searching by local number and +94 number. A second profile on the same mobile requires explicit confirmation. The portal groups matching numbers under **Shared mobiles**.
 2. Enter a birthday manually or leave it blank. With permission, use the on-device suggestion. A legacy V/X number suggests a year in the 1900s. Confirm the century, correct the date if needed and save. The NIC is cleared after the suggestion. Only profile fields go to Supabase. A 29 February birthday shows the next actual leap day.
@@ -59,18 +122,22 @@ Apply the [customer and appointment migration](supabase/migrations/2026121219005
 6. Reschedule a booked visit or mark it cancelled or a no-show. For a visit that goes ahead, use **Check in → Start service → Complete**. Completion alone does not take payment.
 7. In **Today**, choose **Create bill** on the completed visit, add any products and use cash checkout. Reopening the visit uses the same bill ID. Only the booked services and performers are restored across devices. Product additions and price edits stay in the current device's draft until posting. Check that one receipt appears on both calendars. Use **Customers → Add to bill** for a customer-linked walk-in or **New bill** for a walk-in without a profile.
 
-## Try Phase 5 in development
+<a id="try-phase-5-in-development"></a>
 
-Apply the [transfer and refund migration](supabase/migrations/20261213074824_transfers_and_refunds.sql) after screen details. Both migrations are on shared development. Refresh the apps after updating. Use disposable test data with today's drawer open. The app records transactions manually and never initiates a bank transfer.
+### Transfers and refunds
 
-1. Build the LKR 3,900 mixed bill from Phase 3. Choose **Bank transfer** on Android, enter the reference, check the full amount and today's Colombo time, then choose **Record transfer**. Expect one fewer bottle, an outstanding bill and no collection. Repeat with a completed appointment and check that the calendar shows **Awaiting verification**.
+Use disposable test data with today's drawer open. The app records transactions manually and never initiates a bank transfer.
+
+1. Build the LKR 3,900 mixed bill from [cash checkout](#cash-checkout). Choose **Bank transfer** on Android, enter the reference, check the full amount and today's Colombo time, then choose **Record transfer**. Expect one fewer bottle, an outstanding bill and no collection. Repeat with a completed appointment and check that the calendar shows **Awaiting verification**.
 2. In admin **Bills & payments**, select **Awaiting verification** to see pending bills across dates. Open the bill. If the credit is missing from the studio account, choose **Leave pending**. To verify a matching credit, enter the unique bank statement transaction ID and credited amount and choose **Confirm payment**. A screenshot alone is insufficient. Refresh **My bills & payments** on Android to see the receipt. Reusing the same bank entry on another bill must fail.
 3. On another transfer, choose **Reject transfer** and enter a reason. The original cashier can reopen today's bill under **My bills & payments** and take cash or report a replacement transfer. An admin can record replacement cash on the original bill across dates. Check that the original bill number and inventory stay unchanged.
 4. On a paid receipt, choose **Issue refund**. Set the units to credit on each line, using zero for excluded lines. Only enter sellable product units actually received back. Enter a reason. Choose **Credit only** if the customer is still owed money, then use **Record payout** when paid. Choose cash or bank immediately only if already paid. A LKR 2,000 service refund should produce one credit and one withdrawal without any restock.
 
-## Try Phase 6 in development
+<a id="try-phase-6-in-development"></a>
 
-The [drawer close and deposits migration](supabase/migrations/20261213084605_drawer_close_and_deposits.sql) follows Phase 5 and is applied to shared development. Use a disposable database for the [sample balances](Flash-Salon-Phase-Plan.md#phase-6). Refresh each screen after changes on another device.
+### Deposits and drawer closing
+
+Use a disposable database for the [sample balances](Flash-Salon-Phase-Plan.md#phase-6). Refresh each screen after changes on another device.
 
 1. In admin **Cash & bank**, use **Set opening balance** once with the studio bank balance immediately before the first bank movement recorded in the app. Existing bank movements are included in the calculated balance. Until setup, bank totals stay blank.
 2. When cash leaves today's open drawer, choose **Record deposit**, enter the amount and unique slip reference, then **Mark cash in transit**. Check that expected cash decreases and the bank balance stays the same. Deposits in transit remain visible across dates and after closing.
@@ -79,9 +146,21 @@ The [drawer close and deposits migration](supabase/migrations/20261213084605_dra
 5. In admin **Cash & bank**, refresh and check who counted, the amount and the explanation. Approve any remaining difference and choose **Close drawer → Confirm close**. The difference posts separately. A closed day cannot reopen. The next opening compares the physical float with the last accepted count and requires a note for a difference.
 6. If the connection drops, use **Check and retry** to resend the original request. After restarting or leaving the screen, refresh the drawer and deposit list before entering anything again.
 
+### Owner reports
+
+Sign in as an administrator with MFA. **Overview** opens on the current Colombo business day. Choose **View report** for a daily summary or **Monthly** for a calendar month through its last available day. Select sales, collections, expenses, cash and bank, employees or products. Use **CSV** or **Print / PDF** to export the selected view. Save exports to protected storage.
+
+Run `pnpm test:db` to check the month boundary with [sample transactions](tests/phase7.sql). A bill issued on 31 January and paid on 1 February appears in January sales and unpaid balances, then in February collections. [Both reconciliation examples](Flash-Salon-Phase-Plan.md#phase-7) yield LKR 28,500 in collections less expenses.
+
+- Sales and credits use posting dates. Collections use settlement dates and deduct payouts when paid.
+- Unpaid bills and deposits in transit use the period cutoff. Opening a source record shows its latest status.
+- Categories, stock thresholds and booking statuses use the current catalog or calendar.
+- Employee completion is completed bookings divided by all bookings assigned to that person. Service revenue follows the performer on each line. The cashier is tracked separately.
+- Collections less expenses excludes product costs and other adjustments needed to calculate profit.
+
 ## Catalog import format
 
-Paste a JSON array or select a JSON file with up to 500 items. Each code must be unique after trimming and uppercasing. Use integer cents for prices, minutes for services and a low-stock threshold for products. The import ignores activation and unit counts. Review these separately in the editor.
+In **Catalog → Import**, paste a JSON array or select a JSON file with up to 500 items. Each code must be unique after trimming and uppercasing. Use integer cents for prices, minutes for services and a low-stock threshold for products. The import ignores activation and unit counts. Review these separately in the editor.
 
 ```json
 [
@@ -101,12 +180,13 @@ Use a different Supabase project for development, staging and production. Both c
 | `VITE_SUPABASE_PUBLISHABLE_KEY` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Local key | Staging key | Live key |
 | Edge Function `ADMIN_ORIGIN` | http://localhost:5173 | Staging web origin | Live web origin |
 
-For each hosted project, disable public signup and anonymous sign-in, enable email/password sign-in, confirmations and TOTP enrollment and verification. Set the password minimum to 12. Set the Auth site URL to the admin origin and allow its exact `/welcome` redirect. Configure SMTP. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Set `ADMIN_ORIGIN` without a trailing slash. Keep privileged keys confined to the Edge runtime and the separate backup runner.
+Set `ADMIN_ORIGIN` without a trailing slash. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Keep privileged keys confined to the Edge runtime and the separate backup runner.
 
 Test the migrations in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. The two invitation transport migrations record a temporary setup step on the initial hosted project. Fresh projects skip it before an owner exists. Neither migration sends mail.
 
 ### Hosted Auth settings
 
+- Disable anonymous sign-in. Enable email and password sign-in, email confirmation, and TOTP enrollment and verification. Set a minimum password length of 12 characters and configure SMTP.
 - In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**. The local config does not control this hosted setting. The database separately rejects Auth users without a matching active reservation and rejects unconfirmed, uninvited registrations at commit.
 - In the email provider settings, enable leaked-password protection if the project plan supports it. In **URL Configuration**, set the site URL to the actual admin origin and allow its `/welcome` URL. For a development browser on the same computer use `http://localhost:5173` and `http://localhost:5173/welcome`. Remote recipients need a reachable HTTPS admin site.
 - Public API functions execute as the caller. Only private implementations elevate privileges. The private tables intentionally have no client policies. Direct access is denied and all app access goes through the checked functions.
@@ -116,18 +196,18 @@ Test the migrations in staging before production. After checking the selected pr
 | Command | Scope |
 | --- | --- |
 | `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | LKR, authentication, invitations, catalog validation, draft prices, adjustments, stock limits, timeout recovery, mobile normalization, birthday suggestions, transfer validation, credit balances and count review |
-| `pnpm test:db` | Applies all migrations to a disposable PostgreSQL cluster and tests permissions, sessions, storage, retries, stock, concurrent drawer opening, cash sales, approvals, expense reversals, competing last-unit checkouts, scheduling conflicts, appointment billing, competing bank verifications, replacement payments, credits, returns, payouts, bank matching, deposits, count locking, variance approval and carry-forward |
+| `pnpm test` | Unit tests for access, checkout, appointments, payments, cash, reports, exports, receipt archives and production settings |
+| `pnpm test:db` | Applies all migrations and checks access, concurrency, retries, payments, inventory, reporting cutoffs and isolated recovery |
 | `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
 | `pnpm build` | Admin production build in `apps/admin/dist` |
-| `pnpm build:android` | Expo Android bundle in `apps/staff/dist` |
+| `pnpm build:android` | Expo bundle in `apps/staff/dist`. For an installable APK, use the [Android workflow](.github/workflows/android.yaml). |
 
-Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directory. On Windows the default is PostgreSQL 18 under Program Files. Tests use minimal Auth and Storage fixtures and never connect to an existing database.
+Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directory. On Windows the default is PostgreSQL 18 under Program Files. Tests use minimal Auth and Storage fixtures and never connect to an existing database. The [recovery drill](docs/recovery.md) compares the restored database and separately archived test receipts with the originals.
 
 ### Staging acceptance
 
-- Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` until TOTP verification.
-- Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
+- Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` or `owner_report` until TOTP verification.
+- Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `owner_report`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
 - Switch accounts and confirm the previous user's details disappear. Leave each app idle for five minutes and check that it requires a fresh sign-in. Background the staff app and confirm it rechecks access on return.
 - Deactivate the staff profile while signed in. The existing session must lose database and receipt access. Re-enable the employee and require a fresh login. Earlier references must remain intact.
 - Save an employee twice with the same request key and identical input. Confirm one record and one creation event. Repeat with changed input and confirm rejection.
