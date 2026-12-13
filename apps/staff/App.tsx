@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AppState,
   Alert,
+  Image,
   Modal,
   KeyboardAvoidingView,
   Pressable,
@@ -27,7 +28,7 @@ import {
   type Client,
   type DraftLine,
 } from '@flash/shared'
-import { ReceiptText, CalendarDays, Users, Wallet, Banknote, Zap } from 'lucide-react-native'
+import { ReceiptText, CalendarDays, Users, Wallet, Banknote } from 'lucide-react-native'
 import { Avatar, u } from './Layout'
 import { maskMobile } from '@flash/shared'
 import { Cash, NewBill } from './Till'
@@ -40,6 +41,16 @@ import { ConnectionError } from '@flash/shared'
 
 declare const process: { env: Record<string, string | undefined> }
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
+const logo = require('./assets/flash-salon.png')
+
+function DeveloperCredit() {
+  return (
+    <Text style={s.credit}>
+      Developed by <Text style={s.developer}>bytelooptechnologies.com</Text>
+    </Text>
+  )
+}
+
 function createStaffClient() {
   try {
     return connect(
@@ -172,9 +183,9 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   const nav = (
     <View style={wide ? s.rail : s.tabs}>
       {wide && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-          <Zap color="#ffe1f1" size={23} />
-          <Text style={s.logo}> FLASH</Text>
+        <View style={s.railBrand}>
+          <Image source={logo} style={s.railIcon} accessible={false} />
+          <Text style={s.logo}>FLASH</Text>
         </View>
       )}
       {menu.map((label, i) => {
@@ -229,8 +240,13 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       {!account ? (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.center}>
           <View style={s.card}>
-            <Text style={s.brand}>ϟ FLASH</Text>
-            <Text style={s.muted}>Salon Studio · Kochchikade</Text>
+            <View style={s.brandRow}>
+              <Image source={logo} style={s.signInIcon} accessible={false} />
+              <View style={s.full}>
+                <Text style={s.brand}>FLASH</Text>
+                <Text style={s.muted}>Salon Studio · Kochchikade</Text>
+              </View>
+            </View>
             <Text style={s.h1}>Staff sign in</Text>
             <Text style={s.label}>Email</Text>
             <TextInput
@@ -269,6 +285,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
               <Text style={s.white}>{busy ? 'Signing in…' : 'Sign in'}</Text>
             </Pressable>
           </View>
+          <DeveloperCredit />
         </ScrollView>
       ) : (
         <View style={[s.full, wide && s.horizontal, covered && { display: 'none' }]}>
@@ -355,6 +372,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                 </Pressable>
               </View>
               <TodaySales client={client!} offline={offline} />
+              <DeveloperCredit />
             </ScrollView>
           </Modal>
           {!wide && nav}
@@ -383,7 +401,11 @@ const s = StyleSheet.create({
     borderColor: '#eee3e8',
     borderWidth: 1,
   },
-  brand: { color: '#7c2549', fontWeight: '800', letterSpacing: 3, fontSize: 23, marginBottom: 4 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  signInIcon: { width: 60, height: 60, borderRadius: 16 },
+  brand: { color: '#521a38', fontWeight: '800', letterSpacing: 3, fontSize: 23, marginBottom: 4 },
+  credit: { color: '#71636e', textAlign: 'center', fontSize: 13, lineHeight: 20, marginTop: 20 },
+  developer: { color: '#7c2549', fontWeight: '600' },
   muted: { color: '#71636e', fontSize: 14 },
   h1: { color: '#291c29', fontSize: 30, fontWeight: '700', marginTop: 18, marginBottom: 12 },
   label: { fontSize: 15, fontWeight: '600', color: '#342331', marginTop: 16, marginBottom: 8 },
@@ -436,10 +458,11 @@ const s = StyleSheet.create({
   },
   tabs: { backgroundColor: 'white', flexDirection: 'row', paddingVertical: 8 },
   rail: { width: 100, backgroundColor: '#351a2e', padding: 10, gap: 8 },
+  railBrand: { alignItems: 'center', gap: 5, marginVertical: 8 },
+  railIcon: { width: 42, height: 42, borderRadius: 12 },
   logo: {
     color: '#fff',
     fontWeight: '800',
-    marginVertical: 22,
     textAlign: 'center',
     letterSpacing: 1,
   },

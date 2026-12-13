@@ -2,10 +2,29 @@
   "expo": {
     "name": "Flash Salon Studio",
     "slug": "flash-salon-staff",
-    "version": "1.0.0",
+    "version": "1.0.1",
+    "icon": "./assets/flash-salon.png",
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/flash-foreground.png",
+          "imageWidth": 288,
+          "backgroundColor": "#541237"
+        }
+      ]
+    ],
     "platforms": ["android"],
     "orientation": "default",
     "userInterfaceStyle": "light",
-    "android": { "package": "lk.flashsalon.staff", "allowBackup": false }
+    "android": {
+      "package": "lk.flashsalon.staff",
+      "versionCode": 2,
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/flash-foreground.png",
+        "backgroundColor": "#541237"
+      }
+    }
   }
 }
