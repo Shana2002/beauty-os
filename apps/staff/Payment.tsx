@@ -75,7 +75,7 @@ export function PriceEdit({
         </View>
       ) : (
         <Select
-          label="Service provider"
+          label="Employee"
           value={provider ?? ''}
           change={choose}
           options={catalog.providers}

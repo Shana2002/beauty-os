@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
+import {
+  Alert,
+  Keyboard,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
 import {
   addItem,
   draftTotal,
@@ -223,10 +232,14 @@ export function NewBill({
   unlink,
 }: BillProps) {
   const booked = !!customer?.appointment_id
-  const [choosing, pick] = useState(false)
+  const [choosing, pick] = useState<'customer' | { serviceId: string }>()
   const [paying, pay] = useState(false)
   const work = useWork()
   const catalog = work.view.catalog ?? { items: [], providers: [] }
+  const service =
+    choosing && choosing !== 'customer'
+      ? catalog.items.find((i) => i.id === choosing.serviceId && i.active && i.kind === 'service')
+      : undefined
   const [filter, select] = useState<(typeof filters)[number]>(booked ? 'Products' : 'Quick picks')
   const [query, search] = useState('')
   const [review, showBill] = useState(booked)
@@ -251,11 +264,16 @@ export function NewBill({
   const original = draftTotal(lines.map((l) => ({ ...l, adjustment: undefined })))
   const units = lines.reduce((sum, line) => sum + line.quantity, 0)
   const amount = total === null ? 'Total too large' : formatLkr(total)
-  function add(item: CatalogItem) {
-    const next = addItem(lines, item, account.id)
+  function add(item: CatalogItem, employeeId?: string) {
+    if (item.kind === 'service' && !employeeId) {
+      Keyboard.dismiss()
+      pick({ serviceId: item.id })
+      return
+    }
+    const next = addItem(lines, item, employeeId)
     if (next === lines) return
     update(next)
-    edit(undefined)
+    pick(undefined)
   }
   function remove(index: number) {
     update(lines.filter((_, i) => i !== index))
@@ -463,15 +481,15 @@ export function NewBill({
             }
           />
         </ScrollView>
-      ) : choosing ? (
+      ) : choosing === 'customer' ? (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16 }}>
-          <Heading title="Choose customer" back={() => pick(false)} />
+          <Heading title="Choose customer" back={() => pick(undefined)} />
           {customer && (
             <Action
               title="Use walk-in customer"
               onPress={() => {
                 unlink()
-                pick(false)
+                pick(undefined)
               }}
               subtle
             />
@@ -480,10 +498,48 @@ export function NewBill({
             client={client}
             onSelect={(c) => {
               chooseCustomer({ name: c.name, customer_id: c.id, mobile_hint: maskMobile(c.mobile) })
-              pick(false)
+              pick(undefined)
             }}
           />
         </ScrollView>
+      ) : choosing ? (
+        <>
+          <Heading title="Choose employee" back={() => pick(undefined)} />
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16 }}>
+            {!service ? (
+              <Text style={s.warning}>This service is no longer available.</Text>
+            ) : (
+              <>
+                <View style={s.customer}>
+                  <Text style={u.sub}>{service.name}</Text>
+                  <Text style={s.meta}>
+                    {service.duration_min} min · {formatLkr(service.price_cents)}
+                  </Text>
+                </View>
+                <Text style={s.label}>Who performed this service?</Text>
+                {!catalog.providers.length && (
+                  <Text style={s.warning}>
+                    No active employees. Refresh the catalog when online.
+                  </Text>
+                )}
+                {catalog.providers.map((employee, index) => (
+                  <Pressable
+                    key={employee.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={'Add ' + service.name + ' by ' + employee.name}
+                    style={({ pressed }) => [s.pick, pressed && s.chosen]}
+                    onPress={() => add(service, employee.id)}
+                  >
+                    <Avatar name={employee.name} index={index} />
+                    <Text style={[s.name, s.grow]}>{employee.name}</Text>
+                    {employee.id === account.id && <Text style={s.accent}>You</Text>}
+                    <Plus size={18} color="#792648" />
+                  </Pressable>
+                ))}
+              </>
+            )}
+          </ScrollView>
+        </>
       ) : (
         <>
           <View style={s.heading}>
@@ -493,7 +549,7 @@ export function NewBill({
           <Pressable
             accessibilityRole="button"
             disabled={booked}
-            onPress={() => pick(true)}
+            onPress={() => pick('customer')}
             style={[s.customer, u.inline]}
           >
             <Avatar name={customer?.name ?? 'Walk-in'} />
@@ -522,7 +578,9 @@ export function NewBill({
                 <Pressable
                   key={index}
                   accessibilityRole="button"
-                  accessibilityLabel={'Edit ' + item.name}
+                  accessibilityLabel={
+                    'Edit ' + item.name + (provider ? ' by ' + provider.name : '')
+                  }
                   style={s.line}
                   onPress={() => edit(index)}
                 >
@@ -532,7 +590,7 @@ export function NewBill({
                       <Text style={line.adjustment ? s.accent : s.meta}>
                         {item.kind === 'product'
                           ? line.quantity + ' × ' + formatLkr(unitPrice(line))
-                          : (provider?.name ?? 'Choose provider') +
+                          : (provider?.name ?? 'Choose employee') +
                             ' · ' +
                             item.duration_min +
                             ' min'}
@@ -600,7 +658,7 @@ export function NewBill({
       {browse}
       {bill}
     </View>
-  ) : review ? (
+  ) : review || choosing ? (
     bill
   ) : (
     browse

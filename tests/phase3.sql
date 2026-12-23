@@ -16,7 +16,8 @@ declare
   admin text:='{"sub":"00000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal2"}';
   catalog jsonb:=public.catalog_snapshot();
   drawer jsonb:=public.drawer_status()->'session'->'id';
-  wash jsonb:=jsonb_build_object('item_id',catalog->'items'->1->'id','provider',public.my_access()->'id',
+  stylist jsonb:=(select p->'id' from jsonb_array_elements(catalog->'providers') p where p->>'name'='No login');
+  wash jsonb:=jsonb_build_object('item_id',catalog->'items'->1->'id','provider',stylist,
     'quantity',1,'unit_cents',210000,'list_cents',180000,'reason','Extra styling time');
   oil jsonb:=jsonb_build_object('item_id',catalog->'items'->0->'id','quantity',1,'unit_cents',180000,'list_cents',180000);
   bill jsonb:=jsonb_build_object('version',gen_random_uuid(),'session_id',drawer,'lines',jsonb_build_array(wash,oil));
@@ -33,6 +34,7 @@ begin
   -- Older Android builds still look up these values before displaying the payment form.
   assert (public.checkout_settings()->>'limit_cents')::bigint=9007199254740991;
   assert public.price_queue()='[]';
+  begin perform public.issue_invoice(k,payload#-'{bill,lines,0,provider}'); assert false; exception when raise_exception then assert sqlerrm like 'Choose a provider%'; end;
   begin perform public.issue_invoice(k,payload#-'{bill,lines,0,reason}'); assert false; exception when raise_exception then assert sqlerrm like 'Check quantity%'; end;
   begin perform public.issue_invoice(k,jsonb_set(payload,'{bill,lines,1,list_cents}','1')); assert false; exception when raise_exception then assert sqlerrm like 'Catalog%'; end;
   begin perform public.issue_invoice(k,jsonb_set(payload,'{bill,session_id}',to_jsonb(gen_random_uuid()))); assert false; exception when raise_exception then assert sqlerrm like 'Open%'; end;
@@ -47,7 +49,8 @@ begin
   assert public.issue_invoice(k,payload)=sale;
   begin perform public.issue_invoice(k,payload||'{"tendered_cents":500000}'); assert false; exception when invalid_parameter_value then null; end;
   assert sale->>'total_cents'='390000' and sale#>>'{lines,0,reason}'='Extra styling time';
-  assert sale->>'change_cents'='10000' and sale->'lines'->0->>'provider_name'='Anu';
+  assert sale->>'change_cents'='10000' and sale->>'cashier'='Anu';
+  assert sale#>>'{lines,0,provider_name}'='No login' and sale#>>'{lines,1,provider_name}' is null;
   assert sale->'lines'->0->>'list_cents'='180000' and sale->'lines'->0->>'unit_cents'='210000';
   assert public.catalog_snapshot()->'items'->0->>'units'='11';
   assert public.catalog_snapshot()->'items'->1->>'price_cents'='180000';

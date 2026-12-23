@@ -21,7 +21,7 @@ const [wash, oil] = sampleCatalog.map((item) => ({
   revision: 1,
   units: item.kind === 'product' ? 12 : null,
 }))
-const draft = addItem(addItem([], wash, actor), oil, actor)
+const draft = addItem(addItem([], wash, actor), oil)
 const adjusted = [adjustPrice(draft[0], '2,100', ' Extra styling time '), draft[1]]
 const request = {
   op: 'issue_invoice',
@@ -31,6 +31,19 @@ const request = {
     tendered_cents: 400000,
   },
 }
+
+test('each walk-in service needs its own employee, including repeats of the same service', () => {
+  const colleague = randomUUID()
+  assert.equal(addItem(draft, wash), draft)
+  const lines = addItem(adjusted, wash, colleague)
+  const bill = billVersion(lines, randomUUID(), randomUUID())
+  assert.deepEqual(
+    bill.lines.map((line) => line.provider),
+    [actor, null, colleague],
+  )
+  assert.equal(bill.lines[0].unit_cents, 210000)
+  assert.equal(bill.lines[2].unit_cents, 180000)
+})
 
 test('walk-in charges preserve list prices and snapshot the service performer', () => {
   assert.equal(draftTotal(draft), 360000)
