@@ -9,25 +9,19 @@ import {
   paymentStatus,
   transferInput,
   adjustPrice,
-  bills,
   billVersion,
   businessTimeZone,
   draftTotal,
   formatLkr,
-  loadDrawer,
   parseLkr,
-  post,
-  PostingRejected,
-  receipt,
-  settings,
   unitPrice,
   type Client,
   type BillCustomer,
   type DraftLine,
-  type Posting,
   type Receipt,
 } from '@flash/shared'
 import { Action, s } from './Controls'
+import { useWork } from './Work'
 
 export function PriceEdit({
   line,
@@ -132,36 +126,6 @@ export function PriceEdit({
   )
 }
 
-// A timeout freezes the original input until the server confirms or rejects it.
-export function usePosting(client: Client, onRejected?: () => void) {
-  const [pending, keep] = useState<Posting>()
-  const [busy, setBusy] = useState(false)
-  const [error, report] = useState('')
-  const sending = useRef(false)
-  async function send(request: Posting, confirmed: (value: unknown) => void) {
-    if (sending.current) return
-    sending.current = true
-    setBusy(true)
-    report('')
-    keep(request)
-    try {
-      const result = await post(client, request, !!pending)
-      confirmed(result)
-      keep(undefined)
-    } catch (e) {
-      if (e instanceof PostingRejected) {
-        keep(undefined)
-        report(e.message)
-        onRejected?.()
-      } else report('No confirmation yet. Reconnect and check this request before trying again.')
-    } finally {
-      sending.current = false
-      setBusy(false)
-    }
-  }
-  return { pending, busy, error, send }
-}
-
 function usePaymentFields(total: number, locked: boolean, enabled = true) {
   const [bank, choose] = useState(false)
   const [tender, setTender] = useState('')
@@ -170,7 +134,9 @@ function usePaymentFields(total: number, locked: boolean, enabled = true) {
   const [time, setTime] = useState(() => localTime(new Date().toISOString()))
   const cash = parseLkr(tender)
   const input = bank
-    ? transferInput(total, parseLkr(amount), reference, time)
+    ? enabled
+      ? transferInput(total, parseLkr(amount), reference, time)
+      : null
     : cash !== null && cash >= total
       ? { tendered_cents: cash }
       : null
@@ -284,50 +250,52 @@ function Replacement({
   offline: boolean
   done: (bill: Receipt) => void
 }) {
-  const { busy, pending, error, send } = usePosting(client)
+  const work = useWork()
   const [message, report] = useState('')
-  const [checking, check] = useState(false)
-  const payment = usePaymentFields(sale.total_cents, !!pending || checking)
+  const [busy, lock] = useState(false)
+  const pending = work.state.queue.some(
+    ({ change: c }) => c.op === 'replace_payment' && c.payload.invoice_id === sale.id,
+  )
+  const payment = usePaymentFields(
+    sale.total_cents,
+    busy || pending,
+    work.view.policy?.transfers_enabled ?? false,
+  )
   async function submit() {
-    if (offline || busy || checking) return
-    const confirmed = (data: unknown) => done(receipt.parse(data))
-    if (pending) return send(pending, confirmed)
-    if (!payment.input || !sale.transfer) return
-    check(true)
-    report('')
+    if (busy || pending || !payment.input || !sale.transfer) return
+    const drawer = work.view.drawer?.session
+    if (!drawer) return report('Open today’s drawer online first.')
+    lock(true)
     try {
-      const { session } = await loadDrawer(client)
-      if (session?.counting) return report('Cash count in progress. Posting is paused.')
-      if (!session || session.business_date !== salonDay())
-        return report('Open today’s drawer first.')
-      await send(
-        {
-          op: 'replace_payment',
-          key: randomUUID(),
-          payload: {
-            invoice_id: sale.id,
-            transfer_id: sale.transfer.id,
-            session_id: session.id,
-            ...payment.input,
-          },
+      await work.submit({
+        op: 'replace_payment',
+        key: randomUUID(),
+        payload: {
+          invoice_id: sale.id,
+          transfer_id: sale.transfer.id,
+          session_id: drawer.id,
+          ...payment.input,
         },
-        confirmed,
-      )
-    } catch {
-      report('Could not confirm the drawer. Reconnect and retry.')
+      })
+      const updated = work.view.sales.find((r) => r.id === sale.id)
+      if (updated) done(updated)
+    } catch (e) {
+      report((e as Error).message)
     } finally {
-      check(false)
+      lock(false)
     }
   }
+  if (pending)
+    return <Text style={s.warning}>Replacement saved on this device. Check sync status.</Text>
   return (
     <View style={s.sheet}>
       <Text style={s.name}>Replacement payment</Text>
       {payment.methods}
       {payment.fields}
-      {!!(message || error) && <Text style={s.warning}>{message || error}</Text>}
+      {!!message && <Text style={s.warning}>{message}</Text>}
       <Action
-        disabled={busy || checking || offline || (!pending && !payment.input)}
-        title={busy ? 'Confirming…' : pending ? 'Check payment and retry' : payment.button}
+        disabled={busy || !payment.input}
+        title={busy ? 'Saving…' : payment.button}
         onPress={submit}
       />
     </View>
@@ -391,26 +359,14 @@ function BillDetails({ sale }: { sale: Receipt }) {
 }
 
 export function TodaySales({ client, offline }: { client: Client; offline: boolean }) {
-  const [rows, set] = useState<Receipt[]>()
-  const [selected, open] = useState<Receipt>()
-  const [failed, fail] = useState(false)
+  const work = useWork()
+  const rows = work.view.sales.filter((r) => salonDay(new Date(r.posted_at)) === salonDay())
+  const [choice, open] = useState<Receipt>()
+  const selected = rows.find((r) => r.id === choice?.id)
   const [tick, refresh] = useState(0)
   useEffect(() => {
-    let active = true
-    async function load() {
-      const result = await client.rpc('transaction_history', { kind: 'bills', search: '' })
-      if (active) {
-        set(bills.parse(result.data))
-        fail(false)
-      }
-    }
-    load().catch(() => {
-      if (active) fail(true)
-    })
-    return () => {
-      active = false
-    }
-  }, [client, tick])
+    if (!offline) void work.transactions('bills')
+  }, [work, tick, offline])
   return (
     <View style={{ gap: 8 }}>
       <View style={s.heading}>
@@ -424,9 +380,7 @@ export function TodaySales({ client, offline }: { client: Client; offline: boole
           }}
         />
       </View>
-      {failed ? (
-        <Text style={s.warning}>Could not load sales.</Text>
-      ) : selected ? (
+      {selected ? (
         <>
           <BillDetails sale={selected} />
           {selected.status === 'rejected' && (
@@ -472,10 +426,8 @@ export function Payment({
   providers,
   customer,
   client,
-  lines,
+  lines: initialLines,
   offline,
-  onPaid,
-  onRejected,
   back,
 }: {
   cashier: string
@@ -484,77 +436,51 @@ export function Payment({
   lines: DraftLine[]
   offline: boolean
   customer?: BillCustomer
-  onPaid: () => void
-  onRejected: () => void
   back: () => void
 }) {
+  const work = useWork()
   const [version] = useState(() => randomUUID())
-  const [bill, setBill] = useState<ReturnType<typeof billVersion>>()
-  const [sale, paid] = useState<Receipt>()
-  const [message, report] = useState('')
-  const [checking, check] = useState(false)
-  const [tick, refresh] = useState(0)
-  const { busy, pending, error, send } = usePosting(client, onRejected)
+  const [lines] = useState(initialLines)
+  const [saved, save] = useState<string>()
+  const [error, report] = useState('')
+  const [busy, lock] = useState(false)
+  const sending = useRef(false)
   const total = draftTotal(lines)!
-  const [enabled, enable] = useState(false)
-  const payment = usePaymentFields(total, !!pending, enabled)
+  const { drawer, policy } = work.view
+  const session = drawer?.session
+  const payment = usePaymentFields(total, busy || !!saved, policy?.transfers_enabled ?? false)
+  const message = session?.counting
+    ? 'Cash count in progress. Posting is paused.'
+    : drawer?.closed_today
+      ? 'Today’s drawer is closed.'
+      : !policy || !session || policy.today !== salonDay() || session.business_date !== policy.today
+        ? 'Connect and open today’s drawer in Cash before taking payment.'
+        : ''
+  const sale = work.view.sales.find((r) => r.id === version)
+  const waiting = work.state.queue.find((e) => e.change.key === saved)
   useEffect(() => {
-    if (sale || pending || offline) {
-      check(false)
-      return
-    }
-    let alive = true
-    async function load() {
-      check(true)
-      const [drawer, config] = await Promise.all([
-        loadDrawer(client),
-        client.rpc('checkout_settings'),
-      ])
-      if (!alive) return
-      const policy = settings.parse(config.data)
-      enable(policy.transfers_enabled)
-      if (drawer.session?.counting || drawer.closed_today) {
-        setBill(undefined)
-        report(
-          drawer.closed_today
-            ? 'Today’s drawer is closed.'
-            : 'Cash count in progress. Posting is paused.',
-        )
-        return
-      }
-      if (!drawer.session || drawer.session.business_date !== policy.today) {
-        setBill(undefined)
-        report('Open today’s drawer in Cash, then refresh.')
-        return
-      }
-      setBill(billVersion(lines, drawer.session.id, version, customer))
-      report('')
-    }
-    load()
-      .catch(() => {
-        if (alive)
-          report('Could not load checkout settings or drawer status. Refresh to try again.')
-      })
-      .finally(() => {
-        if (alive) check(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [client, lines, version, tick, offline, pending, sale, customer])
-  function submit() {
-    if (offline || (!pending && (!bill || !payment.input))) return
-    void send(
-      pending ?? {
+    if (!offline) void work.refreshDrawer()
+  }, [work, offline])
+  async function submit() {
+    if (sending.current || saved || !session || message || !payment.input) return
+    sending.current = true
+    const key = randomUUID()
+    report('')
+    lock(true)
+    try {
+      const promise = work.submit({
         op: 'issue_invoice',
-        key: randomUUID(),
-        payload: { bill: bill!, ...payment.input! },
-      },
-      (data) => {
-        paid(receipt.parse(data))
-        onPaid()
-      },
-    )
+        key,
+        payload: { bill: billVersion(lines, session.id, version, customer), ...payment.input },
+      })
+      if (work.state.queue.some((e) => e.change.key === key)) save(key)
+      await promise
+    } catch (e) {
+      report((e as Error).message)
+    } finally {
+      lock(false)
+      sending.current = false
+    }
   }
   const wide = useTablet()
   const [name] = useState(customer?.name ?? 'Walk-in customer')
@@ -563,7 +489,7 @@ export function Payment({
     <View style={s.sheet}>
       <View style={s.heading}>
         <Text style={[u.sub, s.grow]}>{name}</Text>
-        <Status label={sale ? paymentStatus(sale) : 'In progress'} />
+        <Status label={sale ? paymentStatus(sale) : saved ? 'Saved locally' : 'In progress'} />
       </View>
       <Text style={s.meta}>
         {dateLabel(salonDay(sale ? new Date(sale.posted_at) : new Date()), 'full')} ·{' '}
@@ -599,9 +525,33 @@ export function Payment({
       <Total amount={sale?.total_cents ?? total} />
     </View>
   )
-  const canEdit = !pending && !checking
+  const canEdit = !saved && !busy
   const detail =
-    sale && (sale.status !== 'paid' || sale.method === 'bank') ? (
+    saved && !sale ? (
+      <>
+        <Heading
+          title={
+            waiting?.error
+              ? 'Needs attention'
+              : waiting
+                ? 'Saved on this device'
+                : 'Check sync status'
+          }
+        />
+        <Text style={s.name}>
+          {formatLkr(total)} · {saved.slice(0, 8)}
+        </Text>
+        <Text style={s.meta}>
+          {waiting?.error || 'Check sync status for confirmation. Do not take this payment again.'}
+        </Text>
+        {payment.input && 'tendered_cents' in payment.input ? (
+          <Metric label="Change" value={formatLkr(payment.input.tendered_cents - total)} />
+        ) : (
+          <Text style={s.warning}>Bank transfers still need admin verification.</Text>
+        )}
+        <Next title="New bill" onPress={back} />
+      </>
+    ) : sale && (sale.status !== 'paid' || sale.method === 'bank') ? (
       <>
         <Heading title={paymentStatus(sale)} />
         <BillDetails sale={sale} />
@@ -651,22 +601,18 @@ export function Payment({
         {payment.methods}
         {payment.fields}
         {!!(message || error) && <Text style={s.warning}>{error || message}</Text>}
-        {!pending && (
-          <Action
-            title="Refresh"
-            subtle
-            disabled={offline || checking}
-            onPress={() => refresh(tick + 1)}
-          />
+        {offline && (
+          <Text style={s.warning}>Save on this device. A receipt is issued after sync.</Text>
+        )}
+        {!offline && (
+          <Action title="Refresh" subtle disabled={busy} onPress={() => void work.refresh()} />
         )}
         <View style={u.bottom}>
           <Next
-            title={busy ? 'Confirming…' : pending ? 'Check payment and retry' : payment.button}
-            amount={pending ? undefined : total}
+            title={busy ? 'Saving…' : offline ? 'Save payment offline' : payment.button}
+            amount={total}
             onPress={submit}
-            disabled={
-              offline || busy || (!pending && (checking || !!message || !bill || !payment.input))
-            }
+            disabled={busy || !!message || !payment.input}
           />
         </View>
       </>
@@ -675,7 +621,7 @@ export function Payment({
     <Panes screen={sale?.status ?? 'pay'} focus detail={detail}>
       <Text style={s.title}>{sale ? 'Payment status' : 'Take payment'}</Text>
       {summary}
-      {!sale && !pending && (
+      {!sale && !saved && (
         <View style={{ alignSelf: 'flex-start' }}>
           <Action title="←  Back to bill" subtle disabled={!canEdit} onPress={back} />
         </View>

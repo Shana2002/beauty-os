@@ -28,6 +28,18 @@ Flash Salon Studio manages appointments, checkout, stock and daily cash reconcil
 
 [Version 1.0.1](release-notes/1.0.1.md) adds the Flash launcher icon, startup screen and in-app branding. Developed by [bytelooptechnologies.com](https://bytelooptechnologies.com).
 
+## Offline work in Android 1.1.0
+
+Use a build of [1.1.0](release-notes/1.1.0.md) or later. The older download above predates offline storage. Sign in online and let the app load the catalog, employee roster, current drawer, categories, recent customers and seven days of appointments. Open or refresh today's drawer online before taking payments. Search for other customer profiles and open other calendar dates online to cache them.
+
+The same staff member can reopen the app offline for up to 12 hours of inactivity. A new login, account switch or expired session needs internet. The app saves the open bill, submitted payments, customer edits, bookings, visit changes and expenses with receipt attachments in private SQLite storage on that device. Unsubmitted forms other than the bill are temporary. The customer list includes up to 500 recent or previously loaded profiles. A date without a downloaded schedule uses the saved roster for tentative bookings.
+
+Tap the status banner or open **Account → Sync status**. Keep the app open with the original staff account when internet returns. After access is verified, the app sends pending entries automatically. An interruption keeps the same request ID for retry. Check **My bills & payments** for a confirmed receipt. Transfers still need admin verification.
+
+**Needs attention** means the server rejected an entry. Check the reason and linked entries, then use **Retry original request** if the issue has been fixed. For a permanent conflict such as a closed drawer or a taken slot, reconcile the records and any money with the owner. **Reconciled with owner** archives the rejected entry and its listed dependents locally and stops retries. It does not create a server record. Do not collect a payment twice.
+
+Cash shows an estimate during an outage, using the last drawer snapshot plus this account's unsynced cash sales and expenses. Opening or counting requires internet and a refreshed drawer. Sync all staff devices before closing the shared drawer. Signing out retains unsynced work for the original account. Uninstalling or clearing app data removes that local copy.
+
 ## Run locally
 
 Use Node.js 24, pnpm 10.34.9, Supabase CLI 3, Docker and an Android emulator or device. Run these commands from the repository root.
@@ -92,7 +104,7 @@ An open drawer blocks additional openings, including the next day. Use the [clos
 1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
 2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
 3. Open the counted product again and choose **Manage stock & history** to receive units or record a signed adjustment with a reason. Clear **Active at checkout** to retire an item and keep its history.
-4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. Drafts stay in memory across tabs and clear on sign-out.
+4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. The draft survives a restart and is visible only to the original account.
 5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
 
 <a id="try-phase-3-in-development"></a>
@@ -106,7 +118,7 @@ The drawer must be open for the current Colombo date. Staff can count an earlier
 3. Select **Take payment**, enter 4,000 in cash and confirm. Expect LKR 100 change.
 4. In the admin portal, open **Bills & payments** and check the cashier, performer, original price, charged price and reason. On Android, reopen the receipt under **Today → staff avatar → My bills & payments** and compare the receipt number with the portal. Check 11 remaining units in **Catalog** and LKR 8,900 in **Cash & bank**.
 5. In **Expenses → Add expense**, record LKR 2,500 from the drawer for supplies. Optionally attach a JPEG, PNG or PDF up to 5 MB. Review the receipt in admin **Expenses**. Expected cash stays at LKR 6,400 after review. A reversal requires a reason and adds an offsetting movement to the original source. Bank expenses affect only the bank ledger.
-6. Disconnect with an unsent cart. Check that the cart survives and posting is disabled. Reconnect and refresh. For an unconfirmed posting, use **Check payment and retry** or **Check expense and retry**. Both look up the original request before resubmitting the same input. Drafts and retry keys live in memory only. After a restart, sign-out or inactivity lock, check history before entering a transaction again.
+6. Disconnect with an open bill, save a cash payment and restart offline. Verify the payment in **Sync status**, the estimated balance in **Cash** and the disabled count. Reconnect, verify sync, and compare the single receipt and expected balance with the admin portal.
 
 <a id="try-phase-4-in-development"></a>
 
@@ -208,7 +220,7 @@ Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directo
 
 - Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` or `owner_report` until TOTP verification.
 - Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `owner_report`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
-- Switch accounts and confirm the previous user's details disappear. Leave each app idle for five minutes and check that it requires a fresh sign-in. Background the staff app and confirm it rechecks access on return.
+- Switch accounts and confirm the previous user's details disappear. Both signed-in admins and staff should be logged out after 12 hours of inactivity. Unfinished admin verification and invitation setup time out after five minutes of inactivity. Background the staff app and confirm it rechecks access on return.
 - Deactivate the staff profile while signed in. The existing session must lose database and receipt access. Re-enable the employee and require a fresh login. Earlier references must remain intact.
 - Save an employee twice with the same request key and identical input. Confirm one record and one creation event. Repeat with changed input and confirm rejection.
 
@@ -216,6 +228,6 @@ Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directo
 
 Private tables live in `salon`. Client writes go through named functions. PostgreSQL verifies the session ID, active employee and role on every protected operation. The admin check also requires AAL2. The [Edge handler](supabase/functions/invite-employee/index.ts) verifies the bearer token and calls `invite_target` under the caller's identity before the privileged invitation. An Auth trigger links the reserved email to the invited user. The account email stays fixed after reservation.
 
-Employee saves compare revisions and keep an input hash and resulting ID for retries. Role or active-status changes revoke sessions. The receipt bucket accepts new files under the caller's Auth user ID. Active staff can read their own files and verified admins can review them. Clients hold sessions in memory and check access every 30 seconds. A confirmed access failure returns to sign-in. A network outage pauses staff posting and preserves the in-memory draft until sign-out or inactivity lock.
+Employee saves compare revisions and keep an input hash and resulting ID for retries. Role or active-status changes revoke sessions. The receipt bucket accepts new files under the caller's Auth user ID. Active staff can read their own files and verified admins can review them. The web client keeps sessions in memory. Android uses SecureStore for the refresh token, staff identity and activity time. It rechecks access every 30 seconds while active and online, and before syncing after reconnection. A confirmed access failure returns to sign-in. Offline devices learn about revocations when they reconnect.
 
 Future financial migrations should keep writes private, calculate totals in integer cents on the server, lock affected rows and record movements, audit events and retry results in the same transaction. Timestamps use `timestamptz` and the salon business timezone is Asia/Colombo.

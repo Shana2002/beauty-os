@@ -21,6 +21,7 @@ export function ClosingCount({
   client,
   session: d,
   offline,
+  verified,
   busy,
   refresh,
   message,
@@ -28,6 +29,7 @@ export function ClosingCount({
   client: Client
   session: DrawerSession
   offline: boolean
+  verified: boolean
   busy: boolean
   refresh: () => Promise<void>
   message: string
@@ -44,7 +46,7 @@ export function ClosingCount({
   const counted = parseLkr(amount)
   const diff = counted === null ? null : counted - d.expected_cents
   const reasonRequired = !!d.count && diff !== 0
-  const blocked = busy || offline || sending
+  const blocked = busy || offline || !verified || sending
   async function send(request: CashRequest) {
     if (active.current || blocked) return
     active.current = true
@@ -76,7 +78,11 @@ export function ClosingCount({
       },
     })
   }
-  const form = (
+  const form = offline ? (
+    <Text style={s.warning}>
+      Connect and sync payments and expenses before balancing the drawer.
+    </Text>
+  ) : (
     <>
       <Text style={u.sub}>Closing count</Text>
       {!d.counting ? (
@@ -185,7 +191,12 @@ export function ClosingCount({
     <Panes detail={wide ? form : undefined}>
       <View style={s.heading}>
         <Text style={s.title}>Cash drawer</Text>
-        <Action subtle title="Refresh" disabled={blocked || !!pending} onPress={refresh} />
+        <Action
+          subtle
+          title="Refresh"
+          disabled={offline || busy || sending || (!!pending && verified)}
+          onPress={refresh}
+        />
       </View>
       {!!message && (
         <Text accessibilityLiveRegion="polite" style={s.accent}>
@@ -204,7 +215,16 @@ export function ClosingCount({
         {movementRows(d.moves).map(([label, n]) => (
           <Metric key={label} label={label} value={(n > 0 ? '+' : '') + formatLkr(n).slice(4)} />
         ))}
-        <Total label="Expected cash" amount={d.expected_cents} />
+        {(offline || !verified) && (
+          <Text style={s.warning}>
+            Estimate from the last update and this device’s saved cash entries. Other devices may
+            have changed the balance.
+          </Text>
+        )}
+        <Total
+          label={offline || !verified ? 'Estimated cash' : 'Expected cash'}
+          amount={d.expected_cents}
+        />
       </View>
       {wide ? (
         <Text style={s.meta}>Customer bank transfers go straight to the bank balance.</Text>

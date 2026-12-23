@@ -6,20 +6,19 @@ import { Pressable, Switch, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
   customerForm,
-  customers,
   mobileNumber,
   nextBirthday,
   salonDay,
-  saveCustomer,
   suggestBirthday,
   visitError,
-  visitHistory,
   visitLabel,
   type Client,
   type Customer,
   type Visit,
 } from '@flash/shared'
 import { Action, s } from './Controls'
+import { useWork } from './Work'
+import { findPeople, localId, syncStatus, syncLabel } from './offline'
 
 export function CustomerSearch({
   client,
@@ -31,30 +30,18 @@ export function CustomerSearch({
   onSelect: (row: Customer) => void
 }) {
   const [query, search] = useState('')
-  const [rows, list] = useState<Customer[]>()
-  const [error, report] = useState(false)
+  const work = useWork()
+  const rows = findPeople(work.view.people, query)
+  const statuses = syncStatus(work.state)
+  const online = work.online
   useEffect(() => {
-    let active = true
-    const timer = setTimeout(
-      () =>
-        customers(client, query)
-          .then((data) => {
-            if (active) {
-              list(data)
-              if (!query && data[0]) initial?.(data[0])
-              report(false)
-            }
-          })
-          .catch(() => {
-            if (active) report(true)
-          }),
-      220,
-    )
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [client, query])
+    if (!online) return
+    const timer = setTimeout(() => void work.search(query), 220)
+    return () => clearTimeout(timer)
+  }, [work, query, online])
+  useEffect(() => {
+    if (!query && rows[0]) initial?.(rows[0])
+  }, [query, rows[0]?.id])
   return (
     <>
       <View style={[s.input, u.inline]}>
@@ -68,9 +55,10 @@ export function CustomerSearch({
         />
       </View>
       <Text style={u.sub}>{query ? 'Search results' : 'Recent customers'}</Text>
-      {error ? (
-        <Text style={s.warning}>Unable to load customers. Check the connection.</Text>
-      ) : !rows?.length ? (
+      {!online && (
+        <Text style={s.meta}>Showing recent customers and profiles saved on this device.</Text>
+      )}
+      {!rows.length ? (
         <Text style={s.meta}>{rows ? 'No matching customers.' : 'Loading…'}</Text>
       ) : (
         <View style={u.list}>
@@ -87,6 +75,7 @@ export function CustomerSearch({
                 <Text style={s.meta}>
                   {maskMobile(c.mobile)}
                   {c.shared ? ' · Shared mobile' : ''}
+                  {statuses.has(c.id) ? ' · ' + syncLabel[statuses.get(c.id)!] : ''}
                 </Text>
               </View>
               <ChevronRight size={17} color="#776973" />
@@ -105,26 +94,22 @@ type Props = {
   onBook: (row: Customer) => void
 }
 export function Customers({ client, offline, onBill, onBook }: Props) {
-  const [row, select] = useState<Customer | null>()
+  const work = useWork()
+  const [selected, select] = useState<Customer | null>()
+  const row =
+    selected &&
+    (work.view.people.find((c) => c.id === (work.state.ids[selected.id] ?? selected.id)) ??
+      selected)
   const [editing, edit] = useState(false)
-  const [history, show] = useState<Visit[]>()
-  const [error, fail] = useState(false)
+  const history = row
+    ? (work.view.history[row.id] ??
+      Object.values(work.view.days)
+        .flatMap((d) => d.visits)
+        .filter((v) => v.customer_id === row.id))
+    : []
   useEffect(() => {
-    if (!row) return
-    let active = true
-    show(undefined)
-    fail(false)
-    visitHistory(client, row.id)
-      .then((data) => {
-        if (active) show(data)
-      })
-      .catch(() => {
-        if (active) fail(true)
-      })
-    return () => {
-      active = false
-    }
-  }, [client, row])
+    if (row && !offline) void work.visits(row)
+  }, [work, row?.id, offline])
   const wide = useTablet()
   const [tick, reload] = useState(0)
   const detail = editing ? (
@@ -162,9 +147,8 @@ export function Customers({ client, offline, onBill, onBook }: Props) {
       />
       <Metric label="Visits" value={String(row.visits ?? '—')} />
       <Text style={u.sub}>Visit history</Text>
-      {error ? (
-        <Text style={s.warning}>Unable to load visits.</Text>
-      ) : !history?.length ? (
+      {offline && <Text style={s.meta}>Saved visits only</Text>}
+      {!history.length ? (
         <Text style={s.meta}>{history ? 'No visits yet.' : 'Loading…'}</Text>
       ) : (
         history.map((v) => (
@@ -184,7 +168,7 @@ export function Customers({ client, offline, onBill, onBook }: Props) {
         ))
       )}
       <View style={u.bottom}>
-        <Action title="Book appointment" subtle disabled={offline} onPress={() => onBook(row)} />
+        <Action title="Book appointment" subtle onPress={() => onBook(row)} />
         <Next title="Add to bill" onPress={() => onBill(row)} />
       </View>
     </>
@@ -195,7 +179,7 @@ export function Customers({ client, offline, onBill, onBook }: Props) {
         <Text style={s.title}>Customers</Text>
         <Action
           title="+  Add customer"
-          disabled={editing || offline}
+          disabled={editing}
           onPress={() => {
             select(null)
             edit(true)
@@ -231,23 +215,14 @@ function Profile({
   const [suggesting, toggle] = useState(false)
   const [error, report] = useState('')
   const [busy, lock] = useState(false)
-  const [matches, list] = useState<Customer[]>([])
+  const work = useWork()
   const phone = mobileNumber(form.mobile)
+  const matches = work.view.people.filter(
+    (c) => c.mobile === phone && c.id !== (row && (work.state.ids[row.id] ?? row.id)),
+  )
   useEffect(() => {
-    let active = true
-    list([])
-    if (phone)
-      customers(client, phone)
-        .then((rows) => {
-          if (active) list(rows.filter((c) => c.mobile === phone && c.id !== row?.id))
-        })
-        .catch(() => {
-          if (active) report('Could not check for matching numbers.')
-        })
-    return () => {
-      active = false
-    }
-  }, [client, phone, row])
+    if (phone && !offline) void work.search(phone)
+  }, [work, phone, offline])
   function change(fields: Partial<typeof form>) {
     set({ ...form, ...fields })
     rekey(randomUUID())
@@ -268,8 +243,9 @@ function Profile({
     lock(true)
     enter('')
     try {
-      const id = await saveCustomer(client, key, form)
-      const result = (await customers(client, form.mobile)).find((c) => c.id === id)
+      await work.submit({ op: 'customer', key, form })
+      const id = form.id ?? localId(key)
+      const result = work.view.people.find((c) => c.id === (work.state.ids[id] ?? id))
       if (!result) throw Error('Profile saved. Search by mobile to reopen it.')
       saved(result)
     } catch (e) {
@@ -381,7 +357,7 @@ function Profile({
       {!!error && <Text style={s.warning}>{error}</Text>}
       <Action
         title={busy ? 'Saving…' : form.birthday ? 'Confirm birthday and save' : 'Save customer'}
-        disabled={busy || offline || suggesting || (!form.allow_shared && !!matches.length)}
+        disabled={busy || suggesting || (!form.allow_shared && !!matches.length)}
         onPress={save}
       />
     </View>

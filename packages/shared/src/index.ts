@@ -11,7 +11,7 @@ export * from './display.ts'
 export * from './reports.ts'
 export type Client = SupabaseClient<Database>
 export const businessTimeZone = 'Asia/Colombo'
-export const idleMs = 5 * 60 * 1000
+export const idleMs = 12 * 60 * 60 * 1000
 export function formatLkr(cents: number) {
   if (!Number.isSafeInteger(cents)) throw new TypeError('Expected integer cents')
   return (

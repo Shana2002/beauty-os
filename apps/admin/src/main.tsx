@@ -82,10 +82,12 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
   }
   useEffect(() => {
     if (!client || !(member || factor || welcome)) return
+    // Pending MFA and invitation setup keep the shorter sign-in window.
+    const timeout = member ? idleMs : 5 * 60 * 1000
     let last = Date.now()
     let alive = true
     const check = () => {
-      if (alive && Date.now() - last >= idleMs) logout('Locked after inactivity. Sign in again.')
+      if (alive && Date.now() - last >= timeout) logout('Locked after inactivity. Sign in again.')
     }
     const activity = () => {
       check()

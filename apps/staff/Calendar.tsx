@@ -7,13 +7,9 @@ import { randomUUID } from 'expo-crypto'
 import {
   actionLabel,
   appointmentDraft,
-  bookVisit,
-  changeVisit,
-  loadCatalog,
   localTime,
   reschedule,
   salonDay,
-  schedule,
   shiftDay,
   transitions,
   visitError,
@@ -21,13 +17,13 @@ import {
   visitServices,
   watchCalendar,
   type Booking,
-  type CatalogItem,
   type Client,
   type Customer,
-  type Schedule,
   type Visit,
 } from '@flash/shared'
 import { Action, s } from './Controls'
+import { useWork } from './Work'
+import { scheduleFor, localId, syncStatus, syncLabel } from './offline'
 import { CustomerSearch } from './Customers'
 
 type Props = {
@@ -52,8 +48,14 @@ export function Calendar({
 }: Props) {
   const [day, go] = useState(() => salonDay())
   const [tick, reload] = useState(0)
-  const [data, show] = useState<Schedule>()
-  const [services, list] = useState<CatalogItem[]>([])
+  const work = useWork()
+  const statuses = syncStatus(work.state)
+  function status(v: Visit) {
+    const pending = statuses.get(v.id)
+    return pending ? syncLabel[pending] : statusOf(v)
+  }
+  const data = scheduleFor(work.view, day)
+  const services = work.view.catalog?.items.filter((i) => i.kind === 'service' && i.active) ?? []
   const [form, set] = useState<Booking>()
   const [name, label] = useState('')
   const [key, rekey] = useState(() => randomUUID())
@@ -86,32 +88,20 @@ export function Calendar({
       consumed()
     }
   }, [initial])
-  useEffect(() => watchCalendar(client, refresh), [client])
   useEffect(() => {
-    let active = true
-    Promise.all([schedule(client, day), loadCatalog(client)])
-      .then(([result, catalog]) => {
-        if (active) {
-          show(result)
-          list(catalog.items.filter((i) => i.kind === 'service' && i.active))
-        }
-      })
-      .catch(() => {
-        if (active) report('Could not load appointments. Refresh to try again.')
-      })
-    return () => {
-      active = false
-    }
-  }, [client, day, tick])
+    if (!offline) return watchCalendar(client, refresh)
+  }, [client, offline])
+  useEffect(() => {
+    if (!offline) void work.day(day)
+  }, [work, day, tick, offline])
   function navigate(d: string) {
     select('')
     go(d)
-    show(undefined)
     report('')
     if (form) update({ ...form, day: d })
   }
   async function run(task: () => Promise<void>) {
-    if (busy || offline) return
+    if (busy) return
     lock(true)
     report('')
     try {
@@ -127,7 +117,7 @@ export function Calendar({
   function transition(row: Visit, status: Visit['status']) {
     const apply = () =>
       void run(async () => {
-        await changeVisit(client, randomUUID(), row, status)
+        await work.submit({ op: 'status', key: randomUUID(), row, action: status })
       })
     if (status === 'cancelled' || status === 'no_show')
       Alert.alert(actionLabel[status] + '?', row.customer + ' · ' + visitLabel(row), [
@@ -136,10 +126,39 @@ export function Calendar({
       ])
     else apply()
   }
-  const disabled = offline || busy
+  async function createBill(row: Visit) {
+    const catalog = work.view.catalog
+    const lines = row.lines.map((l) => {
+      const item = catalog?.items.find(
+        (i) => i.id === l.item_id && i.active && i.kind === 'service',
+      )
+      if (!item || !catalog?.providers.some((p) => p.id === l.employee_id))
+        throw Error('Refresh the services and staff list before billing.')
+      return { item, quantity: 1, provider: l.employee_id }
+    })
+    let bill_id = row.bill_id
+    if (!bill_id) {
+      const key = randomUUID()
+      await work.submit({ op: 'status', key, row, action: 'create_bill' })
+      bill_id = work.state.ids[localId(key)] ?? localId(key)
+    }
+    openBill({
+      lines,
+      customer: {
+        name: row.customer,
+        customer_id: row.customer_id,
+        mobile_hint: row.mobile_hint,
+        appointment_id: row.id,
+        bill_id,
+      },
+    })
+  }
+  const disabled = busy
   const rows =
     data?.visits.filter((v) => !filter || v.lines.some((l) => l.employee_id === filter)) ?? []
-  const row = rows.find((v) => v.id === selected) ?? (wide ? rows[0] : undefined)
+  const row =
+    rows.find((v) => v.id === (work.state.ids[selected] ?? selected)) ??
+    (wide ? rows[0] : undefined)
   const options = form && data ? bookingOptions(data, services, form) : null
   const prices = row?.lines.map((l) => services.find((i) => i.id === l.item_id)?.price_cents)
   const total =
@@ -267,7 +286,8 @@ export function Calendar({
           {options.available && options.end ? (
             <View style={u.notice}>
               <Text style={s.good}>
-                Available · {timeLabel(form.start)} – {timeLabel(options.end)}
+                {offline ? 'Tentative' : 'Available'} · {timeLabel(form.start)} –{' '}
+                {timeLabel(options.end)}
               </Text>
             </View>
           ) : (
@@ -282,7 +302,7 @@ export function Calendar({
           disabled={disabled || !form.customer_id || !options?.available || day < salonDay()}
           onPress={() =>
             run(async () => {
-              await bookVisit(client, key, form)
+              await work.submit({ op: 'booking', key, form, name })
               update(undefined)
               filterBy('')
             })
@@ -300,7 +320,8 @@ export function Calendar({
           <Text style={s.meta}>{row.mobile_hint}</Text>
         </View>
       </View>
-      <Status label={statusOf(row)} />
+      <Status label={status(row)} />
+      {statuses.has(row.id) && !row.outstanding && <Text style={s.meta}>{statusOf(row)}</Text>}
       {row.lines.map((l, i) => (
         <View key={i} style={[s.line, u.inline]}>
           <View style={s.symbol}>
@@ -319,11 +340,13 @@ export function Calendar({
       {total != null && (
         <Metric
           label={
-            row.receipt
-              ? 'Paid · #FS-' + row.receipt
-              : row.outstanding
-                ? 'Outstanding'
-                : 'Service price'
+            statuses.has(row.id) && row.outstanding
+              ? 'Saved bill'
+              : row.receipt
+                ? 'Paid · #FS-' + row.receipt
+                : row.outstanding
+                  ? 'Outstanding'
+                  : 'Service price'
           }
           value={formatLkr(total)}
         />
@@ -362,7 +385,7 @@ export function Calendar({
                 Alert.alert('Bill already open', 'Finish or clear the current bill first.')
                 return
               }
-              void run(async () => openBill(await appointmentDraft(client, randomUUID(), row)))
+              void run(() => createBill(row))
             }}
           />
         )}
@@ -439,12 +462,21 @@ export function Calendar({
           ))}
         </View>
       )}
+      {offline && (
+        <Text style={s.meta}>
+          {work.view.days[day]
+            ? 'Saved calendar. Times are confirmed after sync.'
+            : 'No saved schedule for this date. Using the last downloaded staff hours. Bookings are tentative.'}
+        </Text>
+      )}
       {!detail && notice}
       <View style={roomy ? u.list : undefined}>
         {!rows.length && (
           <Text style={s.empty}>
             {data
-              ? 'No appointments for this date.'
+              ? offline
+                ? 'No saved appointments for this date.'
+                : 'No appointments for this date.'
               : error
                 ? 'Schedule unavailable'
                 : 'Loading appointments…'}
@@ -473,7 +505,7 @@ export function Calendar({
               </Text>
             </View>
             <View>
-              <Status label={statusOf(v)} />
+              <Status label={status(v)} />
             </View>
             {roomy && <ChevronRight size={16} color="#766974" />}
           </Pressable>

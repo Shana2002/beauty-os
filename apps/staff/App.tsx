@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   AppState,
   Alert,
@@ -17,7 +17,6 @@ import {
 import {
   connect,
   endSession,
-  idleMs,
   initials,
   readAccess,
   signIn,
@@ -38,10 +37,14 @@ import { Customers } from './Customers'
 import { Expenses } from './Expenses'
 import { useNetworkState } from 'expo-network'
 import { ConnectionError } from '@flash/shared'
+import { Workspace, openWork, remember, restore, forget, SyncBanner, SyncStatus } from './Work'
+import { expired as isExpired, type Draft } from './offline'
 
 declare const process: { env: Record<string, string | undefined> }
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
 const logo = require('./assets/flash-salon.png')
+const noopSubscribe = () => () => {}
+const zero = () => 0
 
 function DeveloperCredit() {
   return (
@@ -75,15 +78,32 @@ export default function App() {
 
 function Session({ notice, close }: { notice: string; close: (note: string) => void }) {
   const network = useNetworkState()
-  const [unreachable, markOffline] = useState(false)
-  const offline =
-    unreachable || network.isConnected === false || network.isInternetReachable === false
+  const disconnected = network.isConnected === false || network.isInternetReachable === false
   const wide = useWindowDimensions().width >= 760
   const [client] = useState<Client | null>(createStaffClient)
-  const [account, setAccount] = useState<Member>()
+  const [saved] = useState(() => {
+    try {
+      const access = client ? restore() : undefined
+      return access && { ...access, work: openWork(client!, access.member, access.authId) }
+    } catch {
+      return undefined
+    }
+  })
+  const [account, setAccount] = useState<Member | undefined>(saved?.member)
+  const [work, setWork] = useState(saved?.work)
+  useSyncExternalStore(work?.subscribe ?? noopSubscribe, work?.snapshot ?? zero)
+  const offline = disconnected || !work?.online
   const [screen, select] = useState('Today')
-  const [draft, update] = useState<DraftLine[]>([])
-  const [customer, link] = useState<BillCustomer>()
+  const { lines: draft, customer } = work?.state.draft ?? { lines: [], customer: undefined }
+  function saveDraft(next: Draft) {
+    try {
+      work?.draft(next)
+    } catch {
+      Alert.alert('Draft not saved', 'Free space on this device and try again.')
+    }
+  }
+  const link = (customer?: BillCustomer) => saveDraft({ ...work!.state.draft, customer })
+  const update = (lines: DraftLine[]) => saveDraft({ ...work!.state.draft, lines })
   const [booking, book] = useState<Customer>()
   const [billKey, resetBill] = useState(0)
   const hasDraft = !!draft.length || !!customer
@@ -94,8 +114,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       Alert.alert('Bill already open', 'Finish or clear the current bill first.')
       return
     }
-    link(next.customer)
-    update(next.lines)
+    saveDraft(next)
     resetBill((k) => k + 1)
     select('New bill')
   }
@@ -104,16 +123,26 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   const [busy, setBusy] = useState(false)
   const [message, say] = useState(notice)
   const [covered, cover] = useState(false)
-  const last = useRef(Date.now())
+  const last = useRef(saved?.last ?? Date.now())
+  const token = useRef(saved?.refresh ?? '')
+  const persisted = useRef(last.current)
+  function persist() {
+    if (!closed.current && account && work && token.current) {
+      remember(account, work.authId, token.current, last.current)
+      persisted.current = last.current
+    }
+  }
   const closed = useRef(false)
   function leave(note = '') {
     if (closed.current) return
     closed.current = true
+    work?.stop()
+    forget()
     close(note)
     if (client) void endSession(client).catch(() => {})
   }
   async function submit() {
-    if (!client || busy) return
+    if (!client || busy || disconnected) return
     say('')
     setBusy(true)
     try {
@@ -122,6 +151,14 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       setEmail('')
       setPassword('')
       last.current = Date.now()
+      const {
+        data: { session },
+      } = await client.auth.getSession()
+      if (!session) throw Error()
+      token.current = session.refresh_token
+      const next = openWork(client, member, session.user.id)
+      remember(member, next.authId, token.current, last.current)
+      setWork(next)
       setAccount(member)
     } catch {
       leave('Sign-in failed. Check your details and access.')
@@ -129,31 +166,65 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       setBusy(false)
     }
   }
-  const expired = () => Date.now() - last.current >= idleMs
+  const expired = () => isExpired(last.current)
   function touch() {
     if (account && expired()) return leave('Locked after inactivity. Sign in again.')
     last.current = Date.now()
+    if (last.current - persisted.current >= 15000) persist()
   }
   useEffect(() => {
-    if (!client || !account) return
+    if (!work || !client || !account) return
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      if (session && session.user.id === work.authId && !closed.current) {
+        token.current = session.refresh_token
+        persist()
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [work, account, client])
+  useEffect(() => {
+    if (!client || !account || !work) return
     let active = true
     let checking = false
+    let foreground = AppState.currentState !== 'background'
+    if (disconnected) work.connect(false)
     async function check() {
-      if (!client || checking || closed.current) return
+      if (!client || !work || !active || !foreground || closed.current || checking || disconnected)
+        return
+      if (expired()) return leave('Locked after inactivity. Sign in again.')
       checking = true
       try {
-        const current = await readAccess(client)
-        if (!active) return
-        if (current.role !== 'staff' || current.id !== account?.id) throw Error()
-        markOffline(false)
-        if (AppState.currentState === 'active') cover(false)
-      } catch (error) {
-        if (!active) return
-        if (error instanceof ConnectionError) {
-          markOffline(true)
-          return
+        let {
+          data: { session },
+          error,
+        } = await client.auth.getSession()
+        if (!session && !error && active) {
+          const renewed = await client.auth.refreshSession({ refresh_token: token.current })
+          session = renewed.data.session
+          error = renewed.error
         }
-        leave('Session ended. Sign in again.')
+        if (!active || closed.current) return
+        if (
+          error &&
+          (error.status === 0 ||
+            !error.status ||
+            error.status >= 500 ||
+            error.name === 'AuthRetryableFetchError')
+        )
+          throw new ConnectionError()
+        if (error || !session || session.user.id !== work.authId) throw Error()
+        const current = await readAccess(client)
+        if (!active || !foreground || closed.current) return
+        if (current.role !== 'staff' || current.id !== account?.id || expired()) throw Error()
+        const warm = !work.online
+        work.connect(true)
+        if (!work.syncing) void work.refresh(warm)
+      } catch (e) {
+        if (!active || closed.current) return
+        if (e instanceof ConnectionError || e instanceof TypeError) work.connect(false)
+        else leave('Session ended. Sign in again. Saved changes stay on this device.')
       } finally {
         checking = false
       }
@@ -162,15 +233,14 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
     const timer = setInterval(() => {
       if (expired()) leave('Locked after inactivity. Sign in again.')
     }, 1000)
-    const refresh = setInterval(() => {
-      if (AppState.currentState === 'active') void check()
-    }, 30000)
+    const refresh = setInterval(() => void check(), 30000)
     const subscription = AppState.addEventListener('change', (state) => {
-      cover(true)
-      if (state === 'active') {
-        if (expired()) leave('Locked after inactivity. Sign in again.')
-        else void check()
-      }
+      foreground = state === 'active'
+      cover(!foreground)
+      work.connect(false)
+      if (!foreground) persist()
+      else if (expired()) leave('Locked after inactivity. Sign in again.')
+      else void check()
     })
     return () => {
       active = false
@@ -178,7 +248,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       clearInterval(refresh)
       subscription.remove()
     }
-  }, [account, client, network.isConnected, network.isInternetReachable])
+  }, [account, client, work, disconnected])
   const [profile, toggle] = useState(false)
   const nav = (
     <View style={wide ? s.rail : s.tabs}>
@@ -234,10 +304,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           <Text>{offline ? 'Reconnect to verify access.' : 'Checking access…'}</Text>
         </View>
       )}
-      {account && offline && !covered && (
-        <Text style={s.feedback}>Offline · Draft kept in memory. Reconnect to post.</Text>
-      )}
-      {!account ? (
+      {!account || !work ? (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.center}>
           <View style={s.card}>
             <View style={s.brandRow}>
@@ -269,6 +336,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
               onChangeText={setPassword}
               onSubmitEditing={submit}
             />
+            {disconnected && <Text style={s.feedback}>Connect to the internet to sign in.</Text>}
             {(!client || message) && (
               <Text accessibilityLiveRegion="polite" style={s.feedback}>
                 {!client
@@ -278,9 +346,9 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
             )}
             <Pressable
               accessibilityRole="button"
-              disabled={!client || busy || !email || !password}
+              disabled={disconnected || !client || busy || !email || !password}
               onPress={submit}
-              style={[s.primary, (!client || busy || !email || !password) && s.dim]}
+              style={[s.primary, (disconnected || !client || busy || !email || !password) && s.dim]}
             >
               <Text style={s.white}>{busy ? 'Signing in…' : 'Sign in'}</Text>
             </Pressable>
@@ -288,95 +356,103 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
           <DeveloperCredit />
         </ScrollView>
       ) : (
-        <View style={[s.full, wide && s.horizontal, covered && { display: 'none' }]}>
-          {wide && nav}
-          <View style={screen === 'New bill' ? s.full : { display: 'none' }}>
-            <NewBill
-              key={billKey}
-              chooseCustomer={link}
-              customer={customer}
-              unlink={() => link(undefined)}
-              client={client!}
-              offline={offline}
-              account={account}
-              wide={wide}
-              lines={draft}
-              update={update}
-            />
-          </View>
-          <View style={screen === 'Expenses' ? s.full : { display: 'none' }}>
-            <Expenses client={client!} offline={offline} visible={screen === 'Expenses'} />
-          </View>
-          {screen === 'Customers' ? (
-            <Customers
-              client={client!}
-              offline={offline}
-              onBook={(c) => {
-                book(c)
-                select('Today')
-              }}
-              onBill={(c) =>
-                openBill({
-                  customer: { name: c.name, customer_id: c.id, mobile_hint: maskMobile(c.mobile) },
-                  lines: [],
-                })
-              }
-            />
-          ) : screen === 'New bill' || screen === 'Expenses' ? null : screen === 'Cash' ? (
-            <Cash client={client!} offline={offline} />
-          ) : (
-            <Calendar
-              profile={() => toggle(true)}
-              account={account.name}
-              client={client!}
-              offline={offline}
-              hasDraft={hasDraft}
-              initial={booking}
-              consumed={() => book(undefined)}
-              openBill={openBill}
-            />
-          )}
-          <Modal
-            visible={profile && !covered}
-            animationType="slide"
-            onRequestClose={() => toggle(false)}
-          >
-            <ScrollView contentContainerStyle={s.body}>
-              <View style={u.inline}>
-                <Text style={[s.h1, s.full]}>Account</Text>
-                <Pressable style={s.tab} onPress={() => toggle(false)}>
-                  <Text style={s.chosen}>Close</Text>
-                </Pressable>
-              </View>
-              <View style={s.panel}>
-                <View style={s.identity}>
-                  <Text style={s.initials}>{initials(account.name)}</Text>
-                  <View style={s.full}>
-                    <Text style={s.name}>{account.name}</Text>
-                    <Text style={s.muted}>{account.job}</Text>
-                  </View>
+        <Workspace.Provider value={work}>
+          {!covered && <SyncBanner open={() => toggle(true)} />}
+          <View style={[s.full, wide && s.horizontal, covered && { display: 'none' }]}>
+            {wide && nav}
+            <View style={screen === 'New bill' ? s.full : { display: 'none' }}>
+              <NewBill
+                key={billKey}
+                chooseCustomer={link}
+                customer={customer}
+                unlink={() => link(undefined)}
+                client={client!}
+                offline={offline}
+                account={account}
+                wide={wide}
+                lines={draft}
+                update={update}
+              />
+            </View>
+            <View style={screen === 'Expenses' ? s.full : { display: 'none' }}>
+              <Expenses client={client!} offline={offline} visible={screen === 'Expenses'} />
+            </View>
+            {screen === 'Customers' ? (
+              <Customers
+                client={client!}
+                offline={offline}
+                onBook={(c) => {
+                  book(c)
+                  select('Today')
+                }}
+                onBill={(c) =>
+                  openBill({
+                    customer: {
+                      name: c.name,
+                      customer_id: c.id,
+                      mobile_hint: maskMobile(c.mobile),
+                    },
+                    lines: [],
+                  })
+                }
+              />
+            ) : screen === 'New bill' || screen === 'Expenses' ? null : screen === 'Cash' ? (
+              <Cash client={client!} offline={offline} />
+            ) : (
+              <Calendar
+                profile={() => toggle(true)}
+                account={account.name}
+                client={client!}
+                offline={offline}
+                hasDraft={hasDraft}
+                initial={booking}
+                consumed={() => book(undefined)}
+                openBill={openBill}
+              />
+            )}
+            <Modal
+              visible={profile && !covered}
+              animationType="slide"
+              onRequestClose={() => toggle(false)}
+            >
+              <ScrollView onTouchStart={touch} contentContainerStyle={s.body}>
+                <View style={u.inline}>
+                  <Text style={[s.h1, s.full]}>Account</Text>
+                  <Pressable style={s.tab} onPress={() => toggle(false)}>
+                    <Text style={s.chosen}>Close</Text>
+                  </Pressable>
                 </View>
-                <Text style={s.label}>Typical shift</Text>
-                <Text style={s.name}>
-                  {timeLabel(account.start)} – {timeLabel(account.end)}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => leave('Sign in with your own account.')}
-                  style={s.primary}
-                >
-                  <Text style={s.white}>Switch account</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => leave()} style={s.tab}>
-                  <Text style={s.chosen}>Sign out</Text>
-                </Pressable>
-              </View>
-              <TodaySales client={client!} offline={offline} />
-              <DeveloperCredit />
-            </ScrollView>
-          </Modal>
-          {!wide && nav}
-        </View>
+                <SyncStatus />
+                <View style={s.panel}>
+                  <View style={s.identity}>
+                    <Text style={s.initials}>{initials(account.name)}</Text>
+                    <View style={s.full}>
+                      <Text style={s.name}>{account.name}</Text>
+                      <Text style={s.muted}>{account.job}</Text>
+                    </View>
+                  </View>
+                  <Text style={s.label}>Typical shift</Text>
+                  <Text style={s.name}>
+                    {timeLabel(account.start)} – {timeLabel(account.end)}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => leave('Sign in with your own account.')}
+                    style={s.primary}
+                  >
+                    <Text style={s.white}>Switch account</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => leave()} style={s.tab}>
+                    <Text style={s.chosen}>Sign out</Text>
+                  </Pressable>
+                </View>
+                <TodaySales client={client!} offline={offline} />
+                <DeveloperCredit />
+              </ScrollView>
+            </Modal>
+            {!wide && nav}
+          </View>
+        </Workspace.Provider>
       )}
     </KeyboardAvoidingView>
   )

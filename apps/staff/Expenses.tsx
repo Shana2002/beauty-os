@@ -6,18 +6,9 @@ import { Pressable, Text, TextInput, View } from 'react-native'
 import { getDocumentAsync } from 'expo-document-picker'
 import { File, Paths } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
-import {
-  expenseEntry,
-  expenses,
-  formatLkr,
-  loadDrawer,
-  parseLkr,
-  settings,
-  type Client,
-  type Expense,
-} from '@flash/shared'
+import { formatLkr, parseLkr, type Client } from '@flash/shared'
 import { Action, s } from './Controls'
-import { usePosting } from './Payment'
+import { useWork } from './Work'
 
 export function Expenses({
   client,
@@ -28,8 +19,12 @@ export function Expenses({
   offline: boolean
   visible: boolean
 }) {
-  const [config, set] = useState<ReturnType<typeof settings.parse>>()
-  const [rows, list] = useState<Expense[]>([])
+  const work = useWork()
+  const config = work.view.policy
+  const rows = work.view.costs.filter(
+    (r) => !r.posted_at || salonDay(new Date(r.posted_at)) === salonDay(),
+  )
+  const pending = work.state.queue.filter((e) => e.change.op === 'record_expense')
   const [adding, add] = useState(false)
   const [expanded, expand] = useState('')
   const wide = useTablet()
@@ -44,31 +39,13 @@ export function Expenses({
   const [tick, refresh] = useState(0)
   const [preparing, prepare] = useState(false)
   const working = useRef(false)
-  const { pending, busy, error, send } = usePosting(client)
   const cents = parseLkr(amount)
-  const frozen = !!pending || preparing || busy
+  const frozen = preparing
   useEffect(() => {
-    if (!visible || offline) return
-    let active = true
-    async function load() {
-      const [options, history] = await Promise.all([
-        client.rpc('checkout_settings'),
-        client.rpc('transaction_history', { kind: 'expenses', search: '' }),
-      ])
-      if (!active) return
-      const policy = settings.parse(options.data)
-      list(expenses.parse(history.data))
-      set(policy)
-      setDate((d) => d || policy.today)
-      report('')
-    }
-    load().catch(() => {
-      if (active) report('Unable to load expenses. Refresh to try again.')
-    })
-    return () => {
-      active = false
-    }
-  }, [client, tick, visible, offline])
+    if (!visible) return
+    if (!offline) void work.transactions('expenses')
+    setDate((d) => d || salonDay())
+  }, [work, tick, visible, offline])
   async function pick() {
     report('')
     try {
@@ -96,65 +73,41 @@ export function Expenses({
       report('Could not read the attachment. Choose a JPEG, PNG or PDF.')
     }
   }
-  function finish(value: unknown) {
-    const posted = expenseEntry.parse(value)
-    confirm(
-      formatLkr(posted.amount_cents) +
-        ' recorded and deducted from ' +
-        (posted.source === 'drawer' ? 'cash.' : 'the bank.'),
-    )
-    add(false)
-    enter('')
-    choose('')
-    describe('')
-    attach(undefined)
-    setDate('')
-    refresh((n) => n + 1)
-  }
   async function submit() {
-    if (working.current || offline) return
-    if (pending) return send(pending, finish)
-    if (!cents || !category) return
+    if (working.current || !valid || !cents) return
     working.current = true
     prepare(true)
     report('')
     confirm('')
     try {
-      const session = source === 'drawer' ? (await loadDrawer(client)).session : null
-      if (session?.counting) return report('Cash count in progress. Posting is paused.')
-      if (source === 'drawer' && session?.business_date !== config?.today) {
-        report('Open today’s drawer in Cash before posting.')
-        return
-      }
       const key = randomUUID()
-      let evidence = null
-      if (file) {
-        const { data } = await client.auth.getSession()
-        if (!data.session) throw Error()
-        evidence = data.session.user.id + '/' + key
-        const upload = await client.storage
-          .from('receipts')
-          .upload(evidence, file.bytes, { contentType: file.type })
-        if (upload.error) throw upload.error
-      }
-      await send(
+      const entry = await work.submit(
         {
           op: 'record_expense',
           key,
           payload: {
-            session_id: session?.id ?? null,
+            session_id: source === 'drawer' ? (work.view.drawer?.session?.id ?? null) : null,
             source,
             paid_on: date,
             amount_cents: cents,
             category_id: category,
             note: note.trim(),
-            evidence,
+            evidence: file ? work.authId + '/' + key : null,
           },
         },
-        finish,
+        file,
       )
-    } catch {
-      report('Could not prepare this expense. Check the connection and receipt.')
+      confirm(
+        formatLkr(cents) + (entry ? ' saved on this device. Check sync status.' : ' recorded.'),
+      )
+      add(false)
+      enter('')
+      choose('')
+      describe('')
+      attach(undefined)
+      setDate(salonDay())
+    } catch (e) {
+      report((e as Error).message)
     } finally {
       working.current = false
       prepare(false)
@@ -164,13 +117,13 @@ export function Expenses({
     !!cents &&
     !!config?.categories.some((c) => c.id === category && c.active) &&
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    date <= config.today &&
+    date <= salonDay() &&
     new Date(date).toJSON()?.slice(0, 10) === date
   const totals = expenseTotals(rows)
   const button = (
     <Action
       title={wide ? '+  Add expense' : 'Add expense'}
-      disabled={adding || !config || offline}
+      disabled={adding || !config}
       onPress={() => {
         add(true)
         confirm('')
@@ -236,18 +189,12 @@ export function Expenses({
           onPress={() => (file ? attach(undefined) : pick())}
         />
       </View>
-      {!!(message || error) && <Text style={s.warning}>{message || error}</Text>}
+      {!!message && <Text style={s.warning}>{message}</Text>}
       <View style={u.bottom}>
         <Next
-          title={
-            busy || preparing
-              ? 'Recording…'
-              : pending
-                ? 'Check expense and retry'
-                : 'Record expense'
-          }
+          title={preparing ? 'Saving…' : offline ? 'Save expense offline' : 'Record expense'}
           amount={cents ?? undefined}
-          disabled={offline || busy || preparing || (!pending && !valid)}
+          disabled={preparing || !valid}
           onPress={submit}
         />
       </View>
@@ -266,8 +213,14 @@ export function Expenses({
           </Text>
         </View>
       )}
-      <Text style={u.sub}>{dateLabel(config?.today ?? salonDay(), 'weekday')}</Text>
+      <Text style={u.sub}>{dateLabel(salonDay(), 'weekday')}</Text>
       {!adding && !!message && <Text style={s.warning}>{message}</Text>}
+      {!config && <Text style={s.meta}>Connect to download expense categories.</Text>}
+      {pending.map((e) => (
+        <Text key={e.change.key} style={s.accent}>
+          {e.label} · {e.error ? 'Needs attention' : 'Waiting to sync'}
+        </Text>
+      ))}
       <View style={u.list}>
         {!rows.length && (
           <Text style={s.empty}>
@@ -317,6 +270,7 @@ export function Expenses({
         })}
       </View>
       <View style={s.sheet}>
+        {!!pending.length && <Text style={s.meta}>Totals include synced expenses only.</Text>}
         <Metric label="Paid in cash" value={formatLkr(totals.cash).slice(4)} />
         <Metric label="Paid by bank" value={formatLkr(totals.bank).slice(4)} />
         <Total amount={totals.total} />

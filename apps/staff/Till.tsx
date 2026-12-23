@@ -7,14 +7,10 @@ import {
   findItems,
   formatLkr,
   lineIssue,
-  loadCatalog,
-  loadDrawer,
   parseLkr,
-  type Catalog,
   type CatalogItem,
   type Client,
   type DraftLine,
-  type Drawer,
   type Member,
   type BillCustomer,
 } from '@flash/shared'
@@ -36,8 +32,13 @@ import { maskMobile, salonDay, dateLabel } from '@flash/shared'
 import { Action, s } from './Controls'
 import { ClosingCount } from './ClosingCount'
 import { PriceEdit, Payment } from './Payment'
+import { useWork } from './Work'
+
 export function Cash({ client, offline }: { client: Client; offline: boolean }) {
-  const [drawer, setDrawer] = useState<Drawer>()
+  const work = useWork()
+  const drawer = work.view.drawer
+  const blocked = offline || work.financial
+  const verified = work.drawerVerified
   const [amount, count] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -47,25 +48,33 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
   const previous = drawer?.previous_close_cents
   const differs = previous != null && cents !== null && previous !== cents
   const refresh = useCallback(async () => {
-    if (loading.current) return
+    if (loading.current || blocked) return
     loading.current = true
     setBusy(true)
     try {
-      const next = await loadDrawer(client)
-      setDrawer(next)
-      say('')
+      const ok = await work.refreshDrawer()
+      say(ok ? '' : 'Unable to confirm drawer status. Check the connection and refresh.')
     } catch {
       say('Unable to confirm drawer status. Check the connection and refresh.')
     } finally {
       setBusy(false)
       loading.current = false
     }
-  }, [client])
+  }, [work, blocked])
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (!blocked) void refresh()
+  }, [refresh, blocked])
   async function open() {
-    if (!drawer || drawer.session || cents === null || loading.current || (differs && !note.trim()))
+    if (
+      !work.online ||
+      work.financial ||
+      !verified ||
+      !drawer ||
+      drawer.session ||
+      cents === null ||
+      loading.current ||
+      (differs && !note.trim())
+    )
       return
     loading.current = true
     setBusy(true)
@@ -85,7 +94,7 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
         )
         return
       }
-      setDrawer(await loadDrawer(client))
+      await work.refreshDrawer()
       say(error ? 'Another device already opened this drawer.' : 'Opening float recorded.')
     } catch {
       say('Opening unconfirmed. Refresh before retrying.')
@@ -99,7 +108,8 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
       <ClosingCount
         key={drawer.session.id + drawer.session.revision}
         client={client}
-        offline={offline}
+        offline={blocked}
+        verified={verified}
         busy={busy}
         message={message}
         refresh={refresh}
@@ -110,8 +120,13 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
     <ScrollView contentContainerStyle={s.cash} keyboardShouldPersistTaps="handled">
       <View style={s.heading}>
         <Text style={s.title}>Cash drawer</Text>
-        <Action subtle onPress={refresh} title="Refresh" disabled={busy} />
+        <Action subtle onPress={refresh} title="Refresh" disabled={busy || blocked} />
       </View>
+      {blocked && (
+        <Text style={s.warning}>
+          Connect and sync payments and expenses to open or balance the drawer.
+        </Text>
+      )}
       <View style={s.sheet}>
         {drawer?.closed_today ? (
           <Text style={s.good}>Day closed. The next opening is available tomorrow.</Text>
@@ -156,7 +171,7 @@ export function Cash({ client, offline }: { client: Client; offline: boolean }) 
               placeholder={differs ? 'Explain the difference' : 'Add a note'}
             />
             <Action
-              disabled={offline || busy || cents === null || (differs && !note.trim())}
+              disabled={blocked || !verified || busy || cents === null || (differs && !note.trim())}
               title={busy ? 'Checking…' : 'Open drawer'}
               onPress={() => {
                 if (cents !== null)
@@ -210,40 +225,18 @@ export function NewBill({
   const booked = !!customer?.appointment_id
   const [choosing, pick] = useState(false)
   const [paying, pay] = useState(false)
-  const [catalog, setCatalog] = useState<Catalog>({ items: [], providers: [] })
+  const work = useWork()
+  const catalog = work.view.catalog ?? { items: [], providers: [] }
   const [filter, select] = useState<(typeof filters)[number]>(booked ? 'Products' : 'Quick picks')
   const [query, search] = useState('')
   const [review, showBill] = useState(booked)
   const [editing, edit] = useState<number>()
-  const [loading, load] = useState(true)
-  const [error, report] = useState('')
-  const [version, refresh] = useState(0)
-  useEffect(() => {
-    let alive = true
-    let pending = false
-    async function fetchItems() {
-      if (pending) return
-      pending = true
-      try {
-        const result = await loadCatalog(client)
-        if (alive) {
-          setCatalog(result)
-          report('')
-        }
-      } catch {
-        if (alive) report('Catalog unavailable. Check your connection and refresh.')
-      } finally {
-        pending = false
-        if (alive) load(false)
-      }
-    }
-    void fetchItems()
-    const timer = setInterval(() => void fetchItems(), 30000)
-    return () => {
-      alive = false
-      clearInterval(timer)
-    }
-  }, [client, version, offline])
+  const [loading, load] = useState(false)
+  const error = !work.view.catalog
+    ? offline
+      ? 'Connect once to download the catalog.'
+      : 'Loading catalog…'
+    : ''
   const filtered = findItems(
     catalog.items.filter((item) => item.active && (!booked || item.kind === 'product')),
     query,
@@ -291,8 +284,9 @@ export function NewBill({
     )
   }
   const refreshNow = () => {
+    if (offline) return
     load(true)
-    refresh((v) => v + 1)
+    void work.refresh().finally(() => load(false))
   }
   if (paying)
     return (
@@ -303,12 +297,6 @@ export function NewBill({
         client={client}
         lines={lines}
         offline={offline}
-        onPaid={() => {
-          update([])
-          unlink()
-          refreshNow()
-        }}
-        onRejected={refreshNow}
         back={() => {
           pay(false)
           edit(undefined)
@@ -590,12 +578,11 @@ export function NewBill({
             )}
           </ScrollView>
           {total === null ? <Text style={s.warning}>{amount}</Text> : <Total amount={total} />}
-          {(offline || error) && <Text style={s.warning}>Reconnect to post this bill.</Text>}
+          {offline && <Text style={s.meta}>Payments will be saved here until they sync.</Text>}
           {lines.length > 200 && <Text style={s.warning}>A bill can have up to 200 lines.</Text>}
           <Next
             title="Take payment"
             disabled={
-              offline ||
               !!error ||
               loading ||
               !total ||
