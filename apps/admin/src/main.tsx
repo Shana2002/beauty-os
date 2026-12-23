@@ -11,6 +11,7 @@ import {
   type Member,
 } from '@flash/shared'
 import { Workspace } from './Workspace'
+import { checkPasswordLink, passwordLink } from './passwordLink'
 import './style.css'
 
 export function Brand() {
@@ -27,13 +28,13 @@ export function Brand() {
   )
 }
 
-function makeClient(welcome: boolean) {
+function makeClient(detectSessionInUrl: boolean) {
   const env = import.meta.env
   return connect(
     env.VITE_SUPABASE_URL,
     env.VITE_SUPABASE_PUBLISHABLE_KEY,
     env.VITE_ENVIRONMENT,
-    welcome,
+    detectSessionInUrl,
   )
 }
 
@@ -58,15 +59,14 @@ async function challenge(client: Client): Promise<Challenge> {
 }
 
 function Portal({ reset }: { reset: (notice: string) => void }) {
-  // Auth can redirect to the configured site root if /welcome isn't allowlisted.
-  const [welcome] = useState(
-    () =>
-      location.pathname === '/welcome' ||
-      new URLSearchParams(location.hash.slice(1)).get('type') === 'invite',
+  const [link] = useState(() => passwordLink(location))
+  const [linkStatus, setLinkStatus] = useState<'checking' | 'ready' | 'invalid'>(
+    link ? 'checking' : 'ready',
   )
+  const ready = linkStatus === 'ready'
   const [client] = useState(() => {
     try {
-      return makeClient(welcome)
+      return makeClient(link === 'invite' || link === 'recovery')
     } catch {
       return null
     }
@@ -81,8 +81,23 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
     if (client) void endSession(client).catch(() => {})
   }
   useEffect(() => {
-    if (!client || !(member || factor || welcome)) return
-    // Pending MFA and invitation setup keep the shorter sign-in window.
+    if (!link || !client) return
+    let active = true
+    checkPasswordLink(client, link)
+      .catch(() => null)
+      .then((result) => {
+        if (!active) return
+        history.replaceState(null, '', location.pathname)
+        setFactor(result?.factor)
+        setLinkStatus(result ? 'ready' : 'invalid')
+      })
+    return () => {
+      active = false
+    }
+  }, [client, link])
+  useEffect(() => {
+    if (!client || !(member || factor || link)) return
+    // Pending MFA and password setup keep the shorter sign-in window.
     const timeout = member ? idleMs : 5 * 60 * 1000
     let last = Date.now()
     let alive = true
@@ -112,34 +127,35 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
       document.removeEventListener('visibilitychange', check)
       events.forEach((e) => window.removeEventListener(e, activity, true))
     }
-  }, [client, member, factor, welcome])
+  }, [client, member, factor, link])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!client || busy) return
+    if (!client || busy || !ready) return
     const form = new FormData(event.currentTarget)
     const value = (key: string) => String(form.get(key) ?? '')
     setError('')
     setBusy(true)
     try {
-      if (welcome) {
-        if (value('password') !== value('repeat')) return setError('Passwords must match.')
-        const { data, error } = await client.auth.getUser()
-        if (error || !data.user)
-          return setError('This invitation is invalid or expired. Request another invitation.')
-        if ((await client.auth.updateUser({ password: value('password') })).error)
-          return setError(
-            'Unable to save this password. Try a different password or check your connection.',
-          )
-        return logout(
-          'Password saved. Staff can now sign in on Android. Administrators can sign in here.',
-        )
-      }
       if (factor) {
         const { error } = await client.auth.mfa.challengeAndVerify({
           factorId: factor.id,
           code: value('code'),
         })
         if (error) return setError('Check the latest six-digit code and try again.')
+        if (link) return setFactor(undefined)
+      }
+      if (link) {
+        if (value('password') !== value('repeat')) return setError('Passwords must match.')
+        const { error } = await client.auth.updateUser({ password: value('password') })
+        if (error?.code === 'same_password')
+          return setError('Choose a password different from your current password.')
+        if (error)
+          return setError(
+            'Unable to save this password. Try a different password or check your connection.',
+          )
+        return logout(
+          'Password saved. Staff can now sign in on Android. Administrators can sign in here.',
+        )
       }
       const account = factor
         ? await readAccess(client)
@@ -150,13 +166,21 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
         setMember(account)
       } else logout('Use the staff app to sign in with this account.')
     } catch {
-      if (!factor && !welcome) logout('Unable to sign in. Check your account and connection.')
+      if (!factor && !link) logout('Unable to sign in. Check your account and connection.')
       else setError('Unable to verify your account. Try again.')
     } finally {
       setBusy(false)
     }
   }
   if (member && client) return <Workspace client={client} me={member} logout={logout} />
+  function title() {
+    if (linkStatus === 'invalid') return 'Link unavailable'
+    if (factor?.qr) return 'Set up verification'
+    if (factor) return link ? 'Verify your identity' : 'Verify your sign-in'
+    if (link === 'recovery') return 'Reset your password'
+    if (link === 'invite') return 'Set your password'
+    return 'Sign in'
+  }
   return (
     <main className="login">
       <aside>
@@ -169,18 +193,19 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
       <section>
         <form className="auth" onSubmit={submit} key={factor?.id}>
           <div className="eyebrow">
-            <LockKeyhole size={16} /> {welcome ? 'Employee invitation' : 'Studio administration'}
+            <LockKeyhole size={16} />
+            {link === 'invite'
+              ? 'Employee invitation'
+              : link
+                ? 'Account recovery'
+                : 'Studio administration'}
           </div>
-          <h1>
-            {welcome
-              ? 'Set your password'
-              : factor
-                ? factor.qr
-                  ? 'Set up verification'
-                  : 'Verify your sign-in'
-                : 'Sign in'}
-          </h1>
-          {factor ? (
+          <h1>{title()}</h1>
+          {client && linkStatus === 'checking' && <p role="status">Checking your link…</p>}
+          {linkStatus === 'invalid' && (
+            <p role="alert">This email link is invalid or has expired. Request a new link.</p>
+          )}
+          {ready && factor && (
             <>
               {factor.qr && (
                 <>
@@ -202,9 +227,10 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
                 />
               </label>
             </>
-          ) : (
+          )}
+          {ready && !factor && (
             <>
-              {!welcome && (
+              {!link && (
                 <label>
                   Email
                   <input
@@ -217,14 +243,14 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
                 </label>
               )}
               <label>
-                {welcome ? 'New password' : 'Password'}
+                {link ? 'New password' : 'Password'}
                 <div className="password">
                   <input
                     name="password"
                     type={show ? 'text' : 'password'}
-                    autoComplete={welcome ? 'new-password' : 'current-password'}
-                    minLength={welcome ? 12 : 1}
-                    placeholder={welcome ? 'At least 12 characters' : 'Enter your password'}
+                    autoComplete={link ? 'new-password' : 'current-password'}
+                    minLength={link ? 12 : 1}
+                    placeholder={link ? 'At least 12 characters' : 'Enter your password'}
                     required
                   />
                   <button
@@ -236,7 +262,7 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
                   </button>
                 </div>
               </label>
-              {welcome && (
+              {link && (
                 <label>
                   Confirm password
                   <input
@@ -256,11 +282,13 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
             </p>
           )}
           {error && <p role="alert">{error}</p>}
-          <button className="primary" disabled={busy || !client}>
-            {busy ? 'Please wait…' : welcome ? 'Save password' : factor ? 'Verify' : 'Sign in'}
-            <ArrowRight size={17} />
-          </button>
-          {(factor || welcome) && (
+          {ready && (
+            <button className="primary" disabled={busy || !client}>
+              {busy ? 'Please wait…' : factor ? 'Verify' : link ? 'Save password' : 'Sign in'}
+              <ArrowRight size={17} />
+            </button>
+          )}
+          {(factor || link) && (
             <button type="button" onClick={() => logout()}>
               Back to sign in
             </button>

@@ -63,7 +63,7 @@ const member = details.extend({ id: z.uuid(), role: z.enum(['staff', 'admin']) }
 export type Member = z.infer<typeof member>
 const access = z.union([member, z.object({ role: z.literal('mfa') })])
 
-export function connect(url: string, key: string, environment: string, invite = false) {
+export function connect(url: string, key: string, environment: string, detectSessionInUrl = false) {
   if (
     !['development', 'staging', 'production'].includes(environment) ||
     !url ||
@@ -73,7 +73,7 @@ export function connect(url: string, key: string, environment: string, invite = 
   )
     throw new Error('Check the environment, project URL and publishable key.')
   return createClient<Database>(url, key, {
-    auth: { persistSession: false, detectSessionInUrl: invite, autoRefreshToken: true },
+    auth: { persistSession: false, detectSessionInUrl, autoRefreshToken: true },
   })
 }
 export async function readAccess(client: Client) {

@@ -220,7 +220,8 @@ Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directo
 
 - Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` or `owner_report` until TOTP verification.
 - Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `owner_report`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
-- Switch accounts and confirm the previous user's details disappear. Both signed-in admins and staff should be logged out after 12 hours of inactivity. Unfinished admin verification and invitation setup time out after five minutes of inactivity. Background the staff app and confirm it rechecks access on return.
+- Send a password reset email from Supabase Auth to a test account. Open the link at the portal root or `/welcome`, verify the existing authenticator if prompted, and save a new password. Confirm the portal returns to sign-in, the new password works, and reopening the used link shows an error.
+- Switch accounts and confirm the previous user's details disappear. Both signed-in admins and staff should be logged out after 12 hours of inactivity. Unfinished admin verification, invitation setup and password resets time out after five minutes of inactivity. Background the staff app and confirm it rechecks access on return.
 - Deactivate the staff profile while signed in. The existing session must lose database and receipt access. Re-enable the employee and require a fresh login. Earlier references must remain intact.
 - Save an employee twice with the same request key and identical input. Confirm one record and one creation event. Repeat with changed input and confirm rejection.
 
