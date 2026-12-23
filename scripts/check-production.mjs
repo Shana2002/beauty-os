@@ -2,16 +2,18 @@
 export function checkProduction(env) {
   const { VITE_ENVIRONMENT, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY } = env
   const project = URL.parse(VITE_SUPABASE_URL)
+  const invalid = []
+  if (VITE_ENVIRONMENT !== 'production') invalid.push('VITE_ENVIRONMENT (expected production)')
   if (
-    VITE_ENVIRONMENT !== 'production' ||
     project?.protocol !== 'https:' ||
-    project.hostname === 'ctrrbykwbsggdpcxbjjb.supabase.co' ||
-    !VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_')
-  ) {
-    throw new Error(
-      'Configure the production VITE_ENVIRONMENT, HTTPS VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Vercel.',
-    )
-  }
+    !VITE_SUPABASE_URL.startsWith('https://') ||
+    project.hostname === 'ctrrbykwbsggdpcxbjjb.supabase.co'
+  )
+    invalid.push('VITE_SUPABASE_URL (expected the production HTTPS project URL)')
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(VITE_SUPABASE_PUBLISHABLE_KEY))
+    invalid.push('VITE_SUPABASE_PUBLISHABLE_KEY (expected a publishable key)')
+  if (invalid.length)
+    throw new Error('Configure the production settings in Vercel: ' + invalid.join(', '))
 }
 
 if (import.meta.main) checkProduction(process.env)

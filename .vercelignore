@@ -1,0 +1,15 @@
+.agents/
+.github/
+.impeccable/
+.local/
+.pnpm-store/
+**/.env*
+apps/staff/
+docs/
+release-notes/
+supabase/
+tests/
+*.pdf
+*.md
+package-lock.json
+skills-lock.json

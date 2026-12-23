@@ -6,13 +6,14 @@
 
 ## Production admin portal
 
-Only successful CI runs on `main` call [deploy.yaml](../.github/workflows/deploy.yaml). Pull requests have no deployment step. Vercel's automatic Git builds are disabled in [vercel.json](../vercel.json) to keep CI in charge of deployment.
+Only successful CI runs on `main` call [deploy.yaml](../.github/workflows/deploy.yaml). Pull requests have no deployment step. Both Vercel configurations disable automatic Git deployments.
 
-1. Create or link the Vercel project for the admin portal with the repository root as its root directory and Node 24. The build publishes only `apps/admin/dist`. The `/welcome` rewrite handles invitation links.
+1. Link the Vercel project with Node 24 and set Root Directory to [apps/admin](../apps/admin/vercel.json) with files outside the root included for the shared workspace and production check. The [repository root](../vercel.json) also works. Both configurations publish only `apps/admin/dist` and serve `/welcome` for invitation and recovery links.
 2. In the Vercel **Production** environment set `VITE_ENVIRONMENT` to `production`, `VITE_SUPABASE_URL` to the production project's HTTPS URL, and `VITE_SUPABASE_PUBLISHABLE_KEY` to its matching publishable key. These are public browser settings. Keep service-role keys out of client builds. The production check rejects the shared development project.
 3. Configure Supabase Auth's site URL, exact `/welcome` redirect and the invitation function's `ADMIN_ORIGIN` for the production domain as described in the [README](../README.md).
 4. In **GitHub → Settings → Secrets and variables → Actions** add repository secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. Obtain the IDs from the linked project's `.vercel/project.json`. Keep this folder private.
-5. Push to `main` or select **Actions → CI → Run workflow** on `main`. The deployment uses [Vercel's prebuilt workflow](https://vercel.com/kb/guide/how-can-i-use-github-actions-with-vercel) and records the resulting URL in the job summary. Verify sign-in and a direct visit to `/welcome`.
+5. Push to `main` or select **Actions → CI → Run workflow** on `main`. The workflow runs [vercel deploy --prod](https://vercel.com/docs/cli/deploy) from the repository root. Vercel builds the portal with the saved Production settings. A runner using `vercel pull` can receive `[SENSITIVE]` placeholders for write-only values, which Vite would embed in a prebuilt bundle.
+6. Open the production domain and confirm the sign-in button is enabled. A direct visit to `/welcome` without a token should load the portal and show **Link unavailable**. Test a new recovery email before signing off.
 
 With all three secrets absent, the summary reports a skipped deployment. A partial configuration fails. This workflow does not migrate the production database or publish Supabase functions.
 

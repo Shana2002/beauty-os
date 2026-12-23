@@ -50,23 +50,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - name: Install Vercel CLI
         run: npm install --global vercel@69.1.0
-      - name: Load Vercel production settings
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-      - name: Build the production portal
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-      - name: Deploy the prebuilt admin portal
+      # Vercel returns [SENSITIVE] for write-only settings pulled onto a runner.
+      # Build on Vercel so Vite gets the actual production values.
+      - name: Build and deploy the admin portal on Vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -76,5 +67,5 @@ jobs:
             echo "A newer main commit superseded this build." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          url="$(vercel deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN")"
+          url="$(vercel deploy --prod --yes --token="$VERCEL_TOKEN")"
           echo "Admin portal deployed to $url" >> "$GITHUB_STEP_SUMMARY"
