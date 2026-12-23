@@ -61,11 +61,16 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          ADMIN_DEPLOYMENT_TARGET: ${{ vars.ADMIN_DEPLOYMENT_TARGET || 'production' }}
         run: |
           head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           if [[ "$head" != "$GITHUB_SHA" ]]; then
             echo "A newer main commit superseded this build." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          url="$(vercel deploy --prod --yes --token="$VERCEL_TOKEN")"
-          echo "Admin portal deployed to $url" >> "$GITHUB_STEP_SUMMARY"
+          args=(--build-env "ADMIN_DEPLOYMENT_TARGET=$ADMIN_DEPLOYMENT_TARGET")
+          if [[ "$ADMIN_DEPLOYMENT_TARGET" == "shared-development" ]]; then
+            args+=(--build-env VITE_ENVIRONMENT=development)
+          fi
+          url="$(vercel deploy --prod --yes "${args[@]}" --token="$VERCEL_TOKEN")"
+          echo "Admin portal ($ADMIN_DEPLOYMENT_TARGET) deployed to $url" >> "$GITHUB_STEP_SUMMARY"

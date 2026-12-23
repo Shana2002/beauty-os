@@ -17,6 +17,12 @@ Only successful CI runs on `main` call [deploy.yaml](../.github/workflows/deploy
 
 With all three secrets absent, the summary reports a skipped deployment. A partial configuration fails. This workflow does not migrate the production database or publish Supabase functions.
 
+### Shared test portal
+
+To use the Vercel domain for testing with the development Android build, set the GitHub Actions repository variable `ADMIN_DEPLOYMENT_TARGET` to `shared-development`. Configure the shared development Supabase URL and its publishable key in Vercel's Production environment. CI overrides `VITE_ENVIRONMENT` to `development` for this build. The check accepts only the known test project, and the portal labels the sign-in page as a test environment. Use fictional data.
+
+Before using real salon data, configure the separate production project and its Auth redirects, remove the GitHub variable or set it to `production`, and run CI again. The default check rejects the shared development URL.
+
 ## Android development prereleases
 
 The [Android development APK workflow](../.github/workflows/android.yaml) runs manually on `main`. Use a protected GitHub environment named `android-development`. Restrict it to `main` and limit access to the signing key.

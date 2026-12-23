@@ -27,6 +27,25 @@ test('Vercel builds require production settings and reject shared development', 
   }
 })
 
+test('shared testing requires explicit opt-in, the exact test project and a publishable key', () => {
+  const settings = {
+    VITE_ENVIRONMENT: 'development',
+    VITE_SUPABASE_URL: 'https://ctrrbykwbsggdpcxbjjb.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  }
+  assert.throws(() => checkProduction(settings))
+  assert.throws(() => checkProduction(settings, 'unknown'))
+  checkProduction(settings, 'shared-development')
+  for (const invalid of [
+    { VITE_ENVIRONMENT: 'production' },
+    { VITE_SUPABASE_URL: 'https://production.example.org' },
+    { VITE_SUPABASE_URL: settings.VITE_SUPABASE_URL + '.example.org' },
+    { VITE_SUPABASE_PUBLISHABLE_KEY: '[SENSITIVE]' },
+    { VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_test' },
+  ])
+    assert.throws(() => checkProduction({ ...settings, ...invalid }, 'shared-development'))
+})
+
 test('both Vercel project roots check production settings and serve password links', () => {
   for (const root of ['.', 'apps/admin']) {
     const config = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'))

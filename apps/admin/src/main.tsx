@@ -201,6 +201,9 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
                 : 'Studio administration'}
           </div>
           <h1>{title()}</h1>
+          {import.meta.env.VITE_ENVIRONMENT === 'development' && (
+            <p>Test environment. Use fictional client details only.</p>
+          )}
           {client && linkStatus === 'checking' && <p role="status">Checking your link…</p>}
           {linkStatus === 'invalid' && (
             <p role="alert">This email link is invalid or has expired. Request a new link.</p>
