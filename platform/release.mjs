@@ -6,7 +6,7 @@ export function affected(paths) {
   const web =
     all ||
     has(
-      /^(apps\/admin\/|api\/|vercel\.json|\.vercelignore|platform\/(directory|http|store)\.mjs|scripts\/check-production)/,
+      /^(apps\/admin\/|api\/|vercel\.json|\.vercelignore|platform\/(directory|http|store|branding|onboard)\.mjs|scripts\/check-production)/,
     )
   const mobile = all || has(/^apps\/staff\//)
   const native = has(
@@ -29,7 +29,12 @@ export function checkHistory(expected, actual) {
     throw Error('Migration history drift')
   return expected.slice(actual.length)
 }
-export async function coordinate(state, provider, cfg, save, { commit, changes, canary }) {
+export function workflowRun(env) {
+  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: id } = env
+  if (/^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(repo) && /^\d+$/.test(id))
+    return repo + '/actions/runs/' + id
+}
+export async function coordinate(state, provider, cfg, save, { commit, changes, canary, runPath }) {
   const snapshot = routing(state.shops, cfg)
   const active = state.shops.filter((row) => row.status === 'active')
   const first = active.find((row) => row.config.projectRef === canary)
@@ -49,6 +54,7 @@ export async function coordinate(state, provider, cfg, save, { commit, changes, 
     .sort()
   if (prior && JSON.stringify(prior.plan) !== JSON.stringify(plan)) throw Error('Targets changed')
   const report = (state.releases[commit] ??= { commit, plan, targets: {}, mobile: {}, changes })
+  report.runPath = runPath
   changes = report.changes
   report.phase = 'running'
   for (const row of state.shops) {

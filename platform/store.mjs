@@ -107,25 +107,33 @@ export function reserve(state, info) {
 }
 export function status(state) {
   return {
-    shops: state.shops.map(({ host, config, status, schema, lastRelease, capabilities }) => ({
-      host,
-      slug: config.slug,
-      shopId: config.shopId,
-      projectRef: config.projectRef,
-      schema,
-      lastRelease,
-      status,
-      capabilities,
-    })),
-    jobs: state.jobs.map(({ id, shopId, info, ref, step, failed, qr, code }) => ({
+    shops: state.shops.map(
+      ({ host, config, status, schema, lastRelease, capabilities, pendingBrand }) => ({
+        displayName: config.displayName,
+        branding: config.branding,
+        version: config.configVersion,
+        pendingBrand,
+        host,
+        slug: config.slug,
+        shopId: config.shopId,
+        projectRef: config.projectRef,
+        schema,
+        lastRelease,
+        status,
+        capabilities,
+      }),
+    ),
+    jobs: state.jobs.map(({ id, shopId, info, ref, step, failed, done }) => ({
       id,
       shopId,
       host: info.host,
+      name: info.name,
+      action: info.action,
+      region: info.region,
+      done,
       projectRef: ref,
       step,
       failed,
-      qr,
-      code: qr ? code : undefined,
     })),
     releases: Object.values(state.releases).slice(-5),
   }

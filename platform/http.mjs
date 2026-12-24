@@ -1,4 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import QRCode from 'qrcode'
+import { requestBrand, publishBrand } from './branding.mjs'
 import { createClient } from '@vercel/global-config'
 import { selector } from '../packages/shared/src/shop.ts'
 import { settings, directory, fixtures, requestHost, intent, plan } from './directory.mjs'
@@ -16,6 +18,15 @@ function authorized(header, env) {
 export function service(env, source) {
   const rates = new Map(),
     localState = empty()
+  function localDirectory(cfg) {
+    if (!localState.shops.length) {
+      const rows = directory(env.LOCAL_SHOPS ? JSON.parse(env.LOCAL_SHOPS) : fixtures(), cfg)
+      if (rows.some((row) => !row.config.supabaseUrl.startsWith('http://')))
+        throw Error('Expected local fixtures')
+      localState.shops = rows
+    }
+    return localState.shops
+  }
   async function limit(ip, local) {
     const epoch = Math.floor(Date.now() / 60000),
       id = digest(ip).toString('hex')
@@ -49,14 +60,56 @@ export function service(env, source) {
       if (path === '/api/operator') {
         if (host !== 'admin.' + cfg.base || !authorized(headers.authorization, env))
           return reject(403)
+        if (cfg.local) localDirectory(cfg)
         const ops = store(env, cfg.local ? localState : null)
-        if (method === 'GET') return { status: 200, data: status(await ops.read()) }
+        if (method === 'GET')
+          return {
+            status: 200,
+            data: { ...status(await ops.read()), environment: cfg.stage, base: cfg.base },
+          }
         if (method !== 'POST') return reject(405)
         if (
           headers.origin &&
           headers.origin !== (cfg.local ? 'http://admin.localhost:5173' : 'https://' + host)
         )
           return reject(403)
+        if (body?.activation) {
+          const shop = (await ops.read()).shops.find((r) => r.config.shopId === body.activation)
+          if (!shop || shop.status !== 'active') return reject(404)
+          const code = selector.parse(shop.code)
+          return {
+            status: 200,
+            data: { code, qr: await QRCode.toDataURL(code, { margin: 4, width: 480 }) },
+          }
+        }
+        if (body?.brand) {
+          return await ops.exclusive(async (state) => {
+            const result = requestBrand(state, body.brand)
+            if (result !== 202) return reject(result)
+            if (cfg.local) {
+              const row = state.shops.find((s) => s.config.shopId === body.brand.shopId)
+              await publishBrand(state, row, { publish: async () => {} }, cfg)
+            }
+            return { status: cfg.local ? 200 : 202, data: { queued: !cfg.local } }
+          })
+        }
+        if (body?.retryBrand) {
+          return await ops.exclusive(async (state) => {
+            const row = state.shops.find((s) => s.config.shopId === body.retryBrand)
+            if (!row?.pendingBrand?.failed) return reject(409)
+            delete row.pendingBrand.failed
+            return { status: 202, data: { queued: true } }
+          })
+        }
+        if (body?.cancel) {
+          return await ops.exclusive(async (state) => {
+            const job = state.jobs.find((j) => j.id === body.cancel)
+            if (!job || job.step !== 'queued' || job.requested || job.done.length)
+              return reject(409)
+            state.jobs = state.jobs.filter((j) => j !== job)
+            return { status: 200, data: { cancelled: true } }
+          })
+        }
         if (body?.retry) {
           return await ops.exclusive(async (state) => {
             const job = state.jobs.find((j) => j.id === body.retry)
@@ -71,7 +124,25 @@ export function service(env, source) {
         } catch {
           return reject(400)
         }
-        if (body?.confirm !== info.host) return { status: 200, data: plan(info) }
+        if (body?.confirm !== info.host) {
+          const snapshot = await ops.read()
+          if (
+            snapshot.jobs.some(
+              (j) => j.info.slug === info.slug || (info.projectRef && j.ref === info.projectRef),
+            ) ||
+            snapshot.shops.some(
+              (s) =>
+                s.config.slug === info.slug ||
+                (info.projectRef && s.config.projectRef === info.projectRef),
+            )
+          )
+            return reject(409)
+          const review = plan(info)
+          if (cfg.local)
+            review.cost =
+              'Local preview only. This request stays queued until the demo server restarts. No project is created and no email is sent.'
+          return { status: 200, data: review }
+        }
         return await ops.exclusive(async (state) => {
           try {
             return { status: 202, data: { id: reserve(state, info).id } }
@@ -101,9 +172,7 @@ export function service(env, source) {
       const raw = source
         ? await source()
         : cfg.local
-          ? env.LOCAL_SHOPS
-            ? JSON.parse(env.LOCAL_SHOPS)
-            : fixtures()
+          ? localDirectory(cfg)
           : await createClient(requireValue(env, 'GLOBAL_CONFIG')).get('shops')
       const rows = directory(raw, cfg)
       if (cfg.local && rows.some((r) => !r.config.supabaseUrl.startsWith('http://')))

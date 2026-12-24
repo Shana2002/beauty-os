@@ -14,7 +14,7 @@
     "test:isolation": "node --test --test-isolation=none tests/isolation.test.mjs tests/offline.test.mjs",
     "test:release": "node --test --test-isolation=none tests/release.test.mjs tests/android-update.test.mjs tests/deployment.test.mjs",
     "scan": "node scripts/scan.mjs",
-    "lint": "prettier --no-semi --single-quote --print-width 100 --check platform/*.mjs scripts/shops.mjs scripts/scan.mjs packages/shared/src/shop.ts tests/isolation.test.mjs tests/release.test.mjs apps/staff/Activation.tsx apps/staff/binding.ts apps/admin/src/Operator.tsx",
+    "lint": "prettier --no-semi --single-quote --print-width 100 --check platform/*.mjs scripts/shops.mjs scripts/scan.mjs packages/shared/src/shop.ts tests/isolation.test.mjs tests/release.test.mjs apps/staff/Activation.tsx apps/staff/binding.ts apps/admin/src/Operator.tsx apps/admin/src/OperatorWorkflows.tsx apps/admin/src/ShopDirectory.tsx apps/admin/src/operatorApi.ts apps/admin/src/operator.css tests/operator.test.mjs",
     "build:mobile": "pnpm --filter @flash/staff exec expo export --platform all",
     "admin": "pnpm --filter @flash/admin dev",
     "staff": "pnpm --filter @flash/staff start",

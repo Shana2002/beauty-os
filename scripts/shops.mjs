@@ -2,12 +2,12 @@ import { parseArgs } from 'node:util'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { intent, fixtures, settings, plan } from '../platform/directory.mjs'
 import { empty, reserve, status, store, requireValue } from '../platform/store.mjs'
-import { routing, provision } from '../platform/onboard.mjs'
-import { coordinate, affected } from '../platform/release.mjs'
+import { provision, routing } from '../platform/onboard.mjs'
+import { processBrands, publishBrand, requestBrand } from '../platform/branding.mjs'
+import { coordinate, affected, workflowRun } from '../platform/release.mjs'
 import { providers, command, latest, versions } from '../platform/providers.mjs'
 import { delivery } from '../platform/delivery.mjs'
 import { stageTest } from '../platform/stage.mjs'
-import { shopConfig } from '../packages/shared/src/shop.ts'
 
 const out = (value) => console.log(JSON.stringify(value, null, 2))
 async function main() {
@@ -108,6 +108,7 @@ async function main() {
         Object.values(state.releases).some((r) => r.phase !== 'complete' && r.commit === commit)
       )
         throw Error('Release gate')
+      await processBrands(state, p, cfg, save)
       for (const job of state.jobs.filter((j) => j.step !== 'complete' && !j.failed))
         await provision(state, job, p, cfg, save)
       return
@@ -115,13 +116,17 @@ async function main() {
     if (action === 'brand') {
       const row = state.shops.find((r) => r.config.slug === v.slug)
       const { displayName, branding } = JSON.parse(readFileSync(v.file, 'utf8'))
-      row.config = shopConfig.parse({
-        ...row.config,
-        displayName,
-        branding,
-        configVersion: row.config.configVersion + 1,
-      })
-      return p.publish(routing(state.shops, cfg))
+      if (
+        !row ||
+        requestBrand(state, {
+          shopId: row.config.shopId,
+          version: row.config.configVersion,
+          displayName,
+          branding,
+        }) !== 202
+      )
+        throw Error('Check branding and pending changes')
+      return publishBrand(state, row, p, cfg)
     }
     if (!['staging', 'production'].includes(cfg.stage)) throw Error('Release target')
     const base = state.lastRelease
@@ -154,6 +159,7 @@ async function main() {
         commit,
         changes,
         canary: requireValue(env, 'CANARY_REF'),
+        runPath: workflowRun(env),
       })
       out(report)
     } finally {

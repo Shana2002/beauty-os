@@ -1,6 +1,5 @@
-import { Operator } from './Operator'
 import { ShopContext, useShop } from './shop'
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import {
@@ -373,6 +372,13 @@ function ShopPortal() {
     </main>
   )
 }
+const Operator = lazy(async () => ({ default: (await import('./Operator')).Operator }))
 createRoot(document.getElementById('root')!).render(
-  location.hostname.startsWith('admin.') ? <Operator /> : <ShopPortal />,
+  location.hostname.startsWith('admin.') ? (
+    <Suspense fallback={<main>Opening BeautyOS…</main>}>
+      <Operator />
+    </Suspense>
+  ) : (
+    <ShopPortal />
+  ),
 )
