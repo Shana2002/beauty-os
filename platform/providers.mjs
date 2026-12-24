@@ -352,6 +352,18 @@ export function providers(env, cfg) {
       })
       await deployEdge(ref, info)
     },
+    async launchCheck({ info }, rows) {
+      // Never invite an owner to an unverified, redirected or protected site.
+      const response = await fetch('https://' + info.host + '/welcome', {
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      }).catch(() => null)
+      if (!response?.ok || !(await response.text()).includes('BeautyOS'))
+        return 'Awaiting shop domain'
+      if (!env.GLOBAL_CONFIG_WRITE_TOKEN) return 'Awaiting directory access'
+      await snapshot(rows)
+      return null
+    },
     async owner({ ref, info }) {
       const [owner] = await sql(
         ref,
