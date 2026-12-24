@@ -102,7 +102,7 @@ export function fixtures() {
 export function intent(input, cfg) {
   const info = z
     .strictObject({
-      action: z.enum(['create', 'adopt']),
+      action: z.enum(['create', 'adopt', 'fresh']),
       environment,
       slug,
       name: shopName,
@@ -117,9 +117,9 @@ export function intent(input, cfg) {
   if (
     info.environment !== cfg.stage ||
     info.host !== info.slug + '.' + cfg.base ||
-    (info.action === 'adopt') !== !!info.projectRef ||
-    ((info.supabaseUrl !== undefined || info.publishableKey !== undefined) &&
-      (info.action !== 'adopt' ||
+    (info.action !== 'create') !== !!info.projectRef ||
+    ((info.action === 'fresh' || info.supabaseUrl !== undefined || info.publishableKey !== undefined) &&
+      (info.action === 'create' ||
         !info.publishableKey ||
         info.supabaseUrl !== 'https://' + info.projectRef + '.supabase.co'))
   )
@@ -137,6 +137,8 @@ export function plan(info) {
     cost:
       info.action === 'create'
         ? 'One new Supabase project. Compute, storage and network charges may apply.'
-        : 'Use an existing verified project in place. No new compute.',
+        : info.action === 'fresh'
+          ? 'Install BeautyOS on this empty project and invite the owner after approval. No new project will be created.'
+          : 'Use an existing verified project in place. No new compute.',
   }
 }
