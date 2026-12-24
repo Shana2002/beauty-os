@@ -204,7 +204,7 @@ export function AddShop({
                 required
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="https://abcdefghijklmnopqrst.supabase.co"
+                placeholder="https://your-project-ref.supabase.co"
               />
             </label>
             <label>
