@@ -1,6 +1,25 @@
 name: Protected BeautyOS worker
 on:
   workflow_call:
+    secrets:
+      SUPABASE_ACCESS_TOKEN:
+        required: false
+      OPS_REDIS_URL:
+        required: false
+      OPS_REDIS_TOKEN:
+        required: false
+      ADOPTION_APPROVALS:
+        required: false
+      STAGING_SMTP_PASSWORD:
+        required: false
+      SHOP_DATABASE_PASSWORDS:
+        required: false
+      SHOP_SMTP:
+        required: false
+      GLOBAL_CONFIG_WRITE_TOKEN:
+        required: false
+      VERCEL_ORG_ID:
+        required: false
     inputs:
       stage:
         type: string
