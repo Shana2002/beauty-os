@@ -4,21 +4,21 @@
 
 [![CI on main](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml)
 
-BeautyOS manages appointments, checkout, stock and daily cash reconciliation for a salon in Kochchikade, Sri Lanka. The Android staff app and web admin portal share a Supabase backend. Both use LKR and the Asia/Colombo business day.
+BeautyOS manages appointments, checkout, stock and daily cash reconciliation for independent salons. Each salon’s staff app and web portal connect to its own Supabase project. Both use LKR and the Asia/Colombo business day.
 
 **[Download the latest Android APK](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk)** · [Release notes](https://github.com/Shana2002/flash-salon-app/releases/latest) · [SHA-256 checksum](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk.sha256)
 
 > [!IMPORTANT]
 > This APK is a **development build**. It connects to the shared development database. Use a test staff account and fictional customer details. Other testers can see changes you make.
 
-[Install the APK](#install-the-android-app) · [Run locally](#run-locally) · [Try the workflows](#development-walkthroughs) · [Run checks](#check-the-implementation) · [Deploy](#builds-and-releases)
+[Application architecture](docs/architecture.md) · [Install the APK](#install-the-android-app) · [Run locally](#run-locally) · [Try the workflows](#development-walkthroughs) · [Run checks](#check-the-implementation) · [Deploy](#builds-and-releases)
 
-| Component | What you can do |
-| --- | --- |
-| [Android staff app](apps/staff) · Expo and React Native | Book visits, take payments, record expenses and submit drawer counts on a phone or tablet. |
-| [Admin portal](apps/admin) · React and Vite | Manage employees, prices and stock, verify transfers, issue refunds, close drawers and export reports. |
-| [Shared package](packages/shared) · TypeScript | Validate data and share checkout, scheduling, cash and reporting logic between clients. |
-| [Supabase backend](supabase) | Enforce access, store transactions and private receipts, and send employee invitations. |
+| Component                                               | What you can do                                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Android staff app](apps/staff) · Expo and React Native | Book visits, take payments, record expenses and submit drawer counts on a phone or tablet.             |
+| [Admin portal](apps/admin) · React and Vite             | Manage employees, prices and stock, verify transfers, issue refunds, close drawers and export reports. |
+| [Shared package](packages/shared) · TypeScript          | Validate data and share checkout, scheduling, cash and reporting logic between clients.                |
+| [Supabase backend](supabase)                            | Enforce access, store transactions and private receipts, and send employee invitations.                |
 
 ## Install the Android app
 
@@ -46,7 +46,7 @@ Cash shows an estimate during an outage, using the last drawer snapshot plus thi
 
 ## Run locally
 
-Use Node 24 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile`, then `pnpm admin`. Open [Flash](http://flash.localhost:5173) and [Neshe](http://neshe.localhost:5173). Start Expo with `pnpm staff`. The fixture codes are `FLASH-DEMO` and `NESHE-DEMO`. These fixtures test routing and confirmation. For logins, use the [two-stack setup](docs/shops.md#local-checks) and bootstrap an independent test owner per project.
+Use Node 24 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile`, then `pnpm admin`. Open [Flash](http://flash.localhost:5173) and [Neshe](http://neshe.localhost:5173). Manage the demo salons in the [BeautyOS operator panel](http://admin.localhost:5173). The [panel guide](docs/shops.md#operator-panel) explains setup, branding, activation and release checks. Start Expo with `pnpm staff`. The fixture codes are `FLASH-DEMO` and `NESHE-DEMO`. These fixtures test routing and confirmation. For logins, use the [two-stack setup](docs/shops.md#local-checks) and bootstrap an independent test owner per project.
 
 ### Start the apps and invite the first users
 
@@ -151,8 +151,22 @@ In **Catalog → Import**, paste a JSON array or select a JSON file with up to 5
 
 ```json
 [
-  {"kind":"service","code":"SVC-WASH","name":"Wash & blow-dry","category":"Cuts & styling","price_cents":180000,"duration_min":30},
-  {"kind":"product","code":"PRD-OIL","name":"Hair Oil","category":"Hair care","price_cents":180000,"low_stock":3}
+  {
+    "kind": "service",
+    "code": "SVC-WASH",
+    "name": "Wash & blow-dry",
+    "category": "Cuts & styling",
+    "price_cents": 180000,
+    "duration_min": 30
+  },
+  {
+    "kind": "product",
+    "code": "PRD-OIL",
+    "name": "Hair Oil",
+    "category": "Hair care",
+    "price_cents": 180000,
+    "low_stock": 3
+  }
 ]
 ```
 
@@ -169,14 +183,14 @@ Each salon has its own Supabase project per environment. Vite knows only the env
 
 ## Check the implementation
 
-| Command | Scope |
-| --- | --- |
-| `pnpm typecheck` | Shared code, both clients and the function |
-| `pnpm test` | Unit tests for access, checkout, appointments, payments, cash, reports, exports, receipt archives and production settings |
-| `pnpm test:db` | Applies all migrations and checks access, concurrency, retries, payments, inventory, reporting cutoffs and isolated recovery |
-| `pnpm db:types` | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response. |
-| `pnpm build` | Admin production build in `apps/admin/dist` |
-| `pnpm build:android` | Expo bundle in `apps/staff/dist`. For an installable APK, use the [Android workflow](.github/workflows/android.yaml). |
+| Command              | Scope                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`     | Shared code, both clients and the function                                                                                   |
+| `pnpm test`          | Unit tests for access, checkout, appointments, payments, cash, reports, exports, receipt archives and production settings    |
+| `pnpm test:db`       | Applies all migrations and checks access, concurrency, retries, payments, inventory, reporting cutoffs and isolated recovery |
+| `pnpm db:types`      | Regenerates public RPC signatures from the migrated database. Zod validates each JSON response.                              |
+| `pnpm build`         | Admin production build in `apps/admin/dist`                                                                                  |
+| `pnpm build:android` | Expo bundle in `apps/staff/dist`. For an installable APK, use the [Android workflow](.github/workflows/android.yaml).        |
 
 Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directory. On Windows the default is PostgreSQL 18 under Program Files. Tests use minimal Auth and Storage fixtures and never connect to an existing database. The [recovery drill](docs/recovery.md) compares the restored database and separately archived test receipts with the originals.
 
