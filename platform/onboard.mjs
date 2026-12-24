@@ -123,7 +123,44 @@ export async function provision(state, job, provider, cfg, save) {
       job.step = 'complete'
       delete job.failed
     })
-  } catch {
+  } catch (error) {
+    const checks = new Set([
+      'Missing SHOP_DATABASE_PASSWORDS',
+      'Missing database password',
+      'Missing invitation settings',
+      'Missing fresh project approval',
+      'Missing history',
+      'Unverified adoption',
+      'Review partial installation',
+      'Fresh project is not empty',
+      'Review existing functions',
+      'Review existing Auth configuration',
+      'Unexpected Supabase CLI',
+      'Missing migrations',
+      'Binding mismatch',
+      'Access postconditions',
+      'Owner mismatch',
+      'Invitation failed',
+      'Provider rejected operation',
+      'Review existing redirects',
+      'Missing invite credential',
+      'Anonymous access gate',
+      'Routing drift',
+      'Routing mismatch',
+      'Key drift',
+      'Invalid ID',
+      'Missing GLOBAL_CONFIG_ID',
+      'Missing VERCEL_ORG_ID',
+      'Wrong organization or region',
+      'Missing publishable key',
+      'Verify owner invite delivery',
+      'Fresh project drift',
+      'Verify existing owner',
+      'Baseline mismatch',
+      'fetch failed',
+      'supabase failed',
+    ])
+    if (checks.has(error?.message)) console.error('Onboarding check:', error.message)
     job.failed = job.step
     await save()
     throw Error('Shop setup stopped at ' + job.failed)
