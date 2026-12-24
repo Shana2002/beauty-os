@@ -43,6 +43,20 @@ export async function request(url, token, method = 'GET', data) {
   const raw = await response.text()
   return raw ? JSON.parse(raw) : null
 }
+export function invitationSmtp(env, stage, { slug, action }) {
+  const overrides = JSON.parse(env.SHOP_SMTP || '{}')
+  const hasOverride = Object.hasOwn(overrides, slug)
+  let smtp = hasOverride ? overrides[slug] : undefined
+  if (action !== 'create') return smtp
+
+  if (!hasOverride && stage === 'staging' && env.STAGING_SMTP_CONFIG) {
+    const defaults = JSON.parse(env.STAGING_SMTP_CONFIG)
+    smtp = { ...defaults, password: env.STAGING_SMTP_PASSWORD }
+  }
+  if (!smtp?.host || !smtp.port || !smtp.user || !smtp.sender || !smtp.password)
+    throw Error('Missing invitation settings')
+  return smtp
+}
 export function providers(env, cfg) {
   const get = (key) => requireValue(env, key)
   const token = get('SUPABASE_ACCESS_TOKEN')
@@ -79,11 +93,7 @@ export function providers(env, cfg) {
     return report.fingerprint
   }
   const credentials = ({ slug, action }) => {
-    if (action === 'create') {
-      const smtp = JSON.parse(get('SHOP_SMTP'))[slug]
-      if (!smtp?.host || !smtp.port || !smtp.user || !smtp.sender || !smtp.password)
-        throw Error('Missing invitation settings')
-    }
+    if (action === 'create') invitationSmtp(env, cfg.stage, { slug, action })
     const pass = JSON.parse(get('SHOP_DATABASE_PASSWORDS'))[slug]
     if (typeof pass !== 'string' || pass.length < 16) throw Error('Missing database password')
     return pass
@@ -256,9 +266,7 @@ export function providers(env, cfg) {
         (prior.uri_allow_list || '').split(',').some((u) => u && !urls.includes(u))
       )
         throw Error('Review existing redirects')
-      const smtp = JSON.parse(env.SHOP_SMTP || '{}')[info.slug]
-      if (info.action === 'create' && !smtp)
-        throw Error('Configure owner invitation delivery first')
+      const smtp = invitationSmtp(env, cfg.stage, info)
       await api(ref, '/config/auth', 'PATCH', {
         ...(smtp
           ? {
