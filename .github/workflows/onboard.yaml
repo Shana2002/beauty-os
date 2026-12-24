@@ -16,6 +16,16 @@ jobs:
   process:
     if: github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && (vars.BEAUTYOS_ONBOARDING == 'enabled' || (vars.BEAUTYOS_ONBOARDING == 'staging' && inputs.stage == 'staging'))
     uses: ./.github/workflows/deploy.yaml
+    secrets:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      OPS_REDIS_URL: ${{ secrets.OPS_REDIS_URL }}
+      OPS_REDIS_TOKEN: ${{ secrets.OPS_REDIS_TOKEN }}
+      ADOPTION_APPROVALS: ${{ secrets.ADOPTION_APPROVALS }}
+      STAGING_SMTP_PASSWORD: ${{ secrets.STAGING_SMTP_PASSWORD }}
+      SHOP_DATABASE_PASSWORDS: ${{ secrets.SHOP_DATABASE_PASSWORDS }}
+      SHOP_SMTP: ${{ secrets.SHOP_SMTP }}
+      GLOBAL_CONFIG_WRITE_TOKEN: ${{ secrets.GLOBAL_CONFIG_WRITE_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
     with:
       stage: ${{ inputs.stage || 'production' }}
       task: worker
