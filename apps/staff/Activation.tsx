@@ -9,7 +9,7 @@ import {
   validateShop,
   ConnectionError,
   type Shop,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { readBinding, verify, type Activation } from './binding'
 import { colors } from './theme'
 declare const process: { env: Record<string, string | undefined> }

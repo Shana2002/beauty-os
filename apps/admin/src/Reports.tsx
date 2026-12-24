@@ -16,7 +16,7 @@ import {
   type ReportRow,
   type ReportTable,
   type Topic,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { DateField } from './Directory'
 import './reports.css'
 

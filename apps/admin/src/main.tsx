@@ -14,7 +14,7 @@ import {
   signIn,
   type Client,
   type Member,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { Workspace } from './Workspace'
 import { checkPasswordLink, passwordLink } from './passwordLink'
 import './style.css'

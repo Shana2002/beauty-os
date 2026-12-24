@@ -30,7 +30,7 @@ importers:
 
   apps/admin:
     dependencies:
-      '@flash/shared':
+      '@beautyos/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@supabase/supabase-js':
@@ -61,7 +61,7 @@ importers:
 
   apps/staff:
     dependencies:
-      '@flash/shared':
+      '@beautyos/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@supabase/supabase-js':

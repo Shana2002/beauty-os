@@ -1,4 +1,4 @@
-import type { Client } from '@flash/shared'
+import type { Client } from '@beautyos/shared'
 
 type PasswordLink = 'recovery' | 'invite' | 'invalid'
 

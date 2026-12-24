@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { colors } from './theme'
 import { Panes, Heading, Next, Metric, Select, Status, Total, u, useTablet } from './Layout'
 import { Check, Banknote, Landmark } from 'lucide-react-native'
-import { salonDay, dateLabel, type Catalog } from '@flash/shared'
+import { salonDay, dateLabel, type Catalog } from '@beautyos/shared'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -20,7 +20,7 @@ import {
   type BillCustomer,
   type DraftLine,
   type Receipt,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { useWork } from './Work'
 

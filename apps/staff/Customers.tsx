@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { colors } from './theme'
 import { Avatar, Heading, Next, Panes, u, Metric, useTablet } from './Layout'
 import { ChevronRight, Wind, Search } from 'lucide-react-native'
-import { maskMobile, dateLabel, formatLkr, statusOf } from '@flash/shared'
+import { maskMobile, dateLabel, formatLkr, statusOf } from '@beautyos/shared'
 import { Pressable, Switch, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -16,7 +16,7 @@ import {
   type Client,
   type Customer,
   type Visit,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { useWork } from './Work'
 import { findPeople, localId, syncStatus, syncLabel } from './offline'

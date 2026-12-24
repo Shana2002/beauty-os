@@ -11,7 +11,7 @@ import {
   Smartphone,
   ArrowRight,
 } from 'lucide-react'
-import { branding, initials, shopName } from '@flash/shared'
+import { branding, initials, shopName } from '@beautyos/shared'
 import { message, type Directory, type ShopEntry, type Update, type Session } from './operatorApi'
 
 type Props = {

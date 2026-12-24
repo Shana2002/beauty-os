@@ -20,7 +20,7 @@ import {
   type Expense,
   type Receipt,
   type Customer,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import type { Device } from './device.ts'
 import {
   acknowledge,

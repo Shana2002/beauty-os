@@ -46,6 +46,8 @@ Cash shows an estimate during an outage, using the last drawer snapshot plus thi
 
 ## Run locally
 
+The pnpm workspace contains `@beautyos/admin` (Vite), `@beautyos/staff` (Expo) and `@beautyos/shared` (TypeScript). Both apps use the local shared package. To check just that package, run `pnpm --filter @beautyos/shared typecheck` from the repository root.
+
 Use Node 24 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile`, then `pnpm admin`. Open [Flash](http://flash.localhost:5173) and [Neshe](http://neshe.localhost:5173). Manage the demo salons in the [BeautyOS operator panel](http://admin.localhost:5173). The [panel guide](docs/shops.md#operator-panel) explains setup, branding, activation and release checks. Start Expo with `pnpm staff`. The fixture codes are `FLASH-DEMO` and `NESHE-DEMO`. These fixtures test routing and confirmation. For logins, use the [two-stack setup](docs/shops.md#local-checks) and bootstrap an independent test owner per project.
 
 ### Start the apps and invite the first users

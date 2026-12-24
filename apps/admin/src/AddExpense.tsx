@@ -9,7 +9,7 @@ import {
   type Client,
   type Posting,
   type settings,
-} from '@flash/shared'
+} from '@beautyos/shared'
 
 export function AddExpense({
   client,

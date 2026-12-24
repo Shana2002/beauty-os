@@ -7,7 +7,7 @@ import {
   type ImageRef,
 } from 'expo-image-manipulator'
 import { launchCameraAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
-import { appName } from '@flash/shared'
+import { appName } from '@beautyos/shared'
 
 export type ExpenseReceipt = {
   bytes: ArrayBuffer

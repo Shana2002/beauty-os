@@ -1,4 +1,4 @@
-import type { Shop } from '@flash/shared'
+import type { Shop } from '@beautyos/shared'
 
 export type ShopEntry = Pick<
   Shop,

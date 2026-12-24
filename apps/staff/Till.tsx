@@ -23,7 +23,7 @@ import {
   type DraftLine,
   type Member,
   type BillCustomer,
-} from '@flash/shared'
+} from '@beautyos/shared'
 
 import { Avatar, u, Total, Metric, Next, Heading, tones } from './Layout'
 import { CustomerSearch } from './Customers'
@@ -38,7 +38,7 @@ import {
   Paintbrush,
   Sparkles,
 } from 'lucide-react-native'
-import { maskMobile, salonDay, dateLabel } from '@flash/shared'
+import { maskMobile, salonDay, dateLabel } from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { ClosingCount } from './ClosingCount'
 import { PriceEdit, Payment } from './Payment'

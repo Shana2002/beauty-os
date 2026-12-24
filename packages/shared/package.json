@@ -1,5 +1,5 @@
 {
-  "name": "@flash/shared",
+  "name": "@beautyos/shared",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",

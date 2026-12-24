@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { colors } from './theme'
-import { expenseTotals, dateLabel, localTime, timeLabel, salonDay } from '@flash/shared'
+import { expenseTotals, dateLabel, localTime, timeLabel, salonDay } from '@beautyos/shared'
 import { Heading, Metric, Next, Select, Total, Panes, u, useTablet } from './Layout'
 import { Camera, Paperclip, ShoppingBag, ChevronRight, Landmark } from 'lucide-react-native'
 import { Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
-import { formatLkr, parseLkr, type Client } from '@flash/shared'
+import { formatLkr, parseLkr, type Client } from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { useWork } from './Work'
 import {

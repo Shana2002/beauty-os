@@ -29,10 +29,10 @@ import {
   type BillCustomer,
   type Client,
   type DraftLine,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { ReceiptText, CalendarDays, Users, Wallet, Banknote } from 'lucide-react-native'
 import { Avatar, u } from './Layout'
-import { maskMobile } from '@flash/shared'
+import { maskMobile } from '@beautyos/shared'
 import { Cash, NewBill } from './Till'
 import { TodaySales } from './Payment'
 import { Calendar } from './Calendar'
@@ -42,7 +42,7 @@ import { useNetworkState } from 'expo-network'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 import { colors, fonts } from './theme'
-import { ConnectionError } from '@flash/shared'
+import { ConnectionError } from '@beautyos/shared'
 import { ActivationGate, type ActiveProps } from './Activation'
 import { safeUpdate } from './binding'
 import * as Updates from 'expo-updates'

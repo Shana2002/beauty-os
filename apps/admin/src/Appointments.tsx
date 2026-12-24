@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Grid, Row, Badge, Person, DateField, Back } from './Directory'
-import { bookingOptions, statusOf, timeLabel, maskMobile } from '@flash/shared'
+import { bookingOptions, statusOf, timeLabel, maskMobile } from '@beautyos/shared'
 import { Check, Circle, Plus, RefreshCw } from 'lucide-react'
 import {
   actionLabel,
@@ -20,7 +20,7 @@ import {
   type Client,
   type Schedule,
   type Visit,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { useCustomers } from './Customers'
 
 type Run = (task: () => Promise<void>) => Promise<void>

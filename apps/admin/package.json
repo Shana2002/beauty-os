@@ -1,5 +1,5 @@
 {
-  "name": "@flash/admin",
+  "name": "@beautyos/admin",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
-    "@flash/shared": "workspace:*",
+    "@beautyos/shared": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "lucide-react": "0.487.0"

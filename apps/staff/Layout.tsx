@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { colors } from './theme'
 import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native'
 import { ArrowLeft, ArrowRight, ChevronDown, Check } from 'lucide-react-native'
-import { initials, formatLkr } from '@flash/shared'
+import { initials, formatLkr } from '@beautyos/shared'
 import { s } from './Controls'
 
 export function useTablet() {

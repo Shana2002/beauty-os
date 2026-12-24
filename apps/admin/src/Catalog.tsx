@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import {
-  ArrowLeft,
-  Check,
-  Droplet,
-  Info,
-  Pencil,
-  Plus,
-  Scissors,
-  Upload,
-} from 'lucide-react'
+import { ArrowLeft, Check, Droplet, Info, Pencil, Plus, Scissors, Upload } from 'lucide-react'
 import {
   findItems,
   formatLkr,
@@ -21,7 +12,7 @@ import {
   businessTimeZone,
   type CatalogItem,
   type Client,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import './catalog.css'
 
 type Kind = CatalogItem['kind']

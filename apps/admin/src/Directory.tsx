@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, CalendarDays, ChevronRight, Search } from 'lucide-react'
-import { dateLabel, initials } from '@flash/shared'
+import { dateLabel, initials } from '@beautyos/shared'
 import './directory.css'
 
 export function Person({ name, index = 0 }: { name: string; index?: number }) {

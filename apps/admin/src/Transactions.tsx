@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useShop } from './shop'
 import { Back, DateField, Grid, Row, Badge, Find } from './Directory'
-import { salonDay, dateLabel, expenseTotals } from '@flash/shared'
+import { salonDay, dateLabel, expenseTotals } from '@beautyos/shared'
 import { Settlement } from './Settlement'
-import { paymentStatus } from '@flash/shared'
+import { paymentStatus } from '@beautyos/shared'
 import { AddExpense } from './AddExpense'
 import { RefreshCw, FileDown, Plus, Landmark } from 'lucide-react'
 import {
@@ -14,7 +14,7 @@ import {
   type Client,
   type Receipt,
   type Expense,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import './transactions.css'
 
 type Config = ReturnType<typeof settings.parse>

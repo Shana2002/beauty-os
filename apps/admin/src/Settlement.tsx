@@ -7,7 +7,7 @@ import {
   businessTimeZone,
   type Receipt,
   type Client,
-} from '@flash/shared'
+} from '@beautyos/shared'
 
 type Operation = 'verify_transfer' | 'replace_payment' | 'refund_sale'
 type Payload = {

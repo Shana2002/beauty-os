@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Check, ListChecks, RotateCw, ArrowRight, ArrowUpRight, Rocket } from 'lucide-react'
-import { projectRef, slug, shopName } from '@flash/shared'
+import { projectRef, slug, shopName } from '@beautyos/shared'
 import {
   message,
   type Directory,

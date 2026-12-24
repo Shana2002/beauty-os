@@ -15,7 +15,7 @@ import {
   type CashRequest,
   type Client,
   type DrawerSession,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { DateField } from './Directory'
 import './cash.css'
 

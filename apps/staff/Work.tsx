@@ -2,13 +2,13 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 import { Alert, Text, View, Pressable } from 'react-native'
 import { openDatabaseSync } from 'expo-sqlite'
 import * as SecureStore from 'expo-secure-store'
-import { type Client, type Member, formatLkr, localTime, salonDay } from '@flash/shared'
+import { type Client, type Member, formatLkr, localTime, salonDay } from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { device } from './device'
 import { expired, related, type Entry } from './offline'
 import { StaffWork } from './sync'
 
-import { binding, type Shop } from '@flash/shared'
+import { binding, type Shop } from '@beautyos/shared'
 import { database, pending } from './binding'
 type Access = { project: string; member: Member; authId: string; refresh: string; last: number }
 const sessionKey = (shop: Shop) => 'beautyos.session.' + binding(shop)

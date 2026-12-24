@@ -20,7 +20,7 @@ import {
   type Schedule,
   type Visit,
   type settings,
-} from '@flash/shared'
+} from '@beautyos/shared'
 
 export const staffIdleMs = 12 * 60 * 60 * 1000
 export function expired(last: number, now = Date.now()) {

@@ -13,7 +13,7 @@ import {
   type CashRequest,
   type Client,
   type DrawerSession,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { Metric, Next, Panes, Total, u, useTablet } from './Layout'
 

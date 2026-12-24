@@ -28,7 +28,7 @@ import {
   type Employee,
   type Member,
   type Profile,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { AppointmentsPage } from './Appointments'
 import { CustomersPage } from './Customers'
 import { Transactions } from './Transactions'

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Grid, Person, Row, Find } from './Directory'
-import { maskMobile, dateLabel, formatLkr } from '@flash/shared'
+import { maskMobile, dateLabel, formatLkr } from '@beautyos/shared'
 import { Wind, Plus, Check, Info } from 'lucide-react'
 import {
   customerForm,
@@ -17,7 +17,7 @@ import {
   type Customer,
   type DirectoryMode,
   type Visit,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import './visits.css'
 
 export function useCustomers(

@@ -1,5 +1,5 @@
 {
-  "name": "@flash/staff",
+  "name": "@beautyos/staff",
   "private": true,
   "type": "module",
   "main": "index.ts",
@@ -9,7 +9,7 @@
     "export:android": "expo export --platform android"
   },
   "dependencies": {
-    "@flash/shared": "workspace:*",
+    "@beautyos/shared": "workspace:*",
     "@supabase/supabase-js": "2.120.0",
     "expo": "58.1.1",
     "expo-camera": "58.0.14",

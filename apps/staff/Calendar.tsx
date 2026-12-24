@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { colors } from './theme'
 import { Avatar, Heading, Panes, Select, Status, Metric, Next, u, useTablet } from './Layout'
 import { ChevronLeft, ChevronRight, Scissors } from 'lucide-react-native'
-import { bookingOptions, statusOf, dateLabel, timeLabel, formatLkr } from '@flash/shared'
+import { bookingOptions, statusOf, dateLabel, timeLabel, formatLkr } from '@beautyos/shared'
 import { Alert, Text, TextInput, View, Pressable, useWindowDimensions } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -21,7 +21,7 @@ import {
   type Client,
   type Customer,
   type Visit,
-} from '@flash/shared'
+} from '@beautyos/shared'
 import { Action, s } from './Controls'
 import { useWork } from './Work'
 import { scheduleFor, localId, syncStatus, syncLabel } from './offline'
