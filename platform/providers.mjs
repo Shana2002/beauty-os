@@ -124,15 +124,15 @@ export function providers(env, cfg) {
     const review = JSON.parse(env.ADOPTION_APPROVALS || '{}')[ref]
     return Boolean(
       review?.mode === 'fresh' &&
-        info.projectRef === ref &&
-        info.supabaseUrl === 'https://' + ref + '.supabase.co' &&
-        info.publishableKey &&
-        review.environment === cfg.stage &&
-        review.slug === info.slug &&
-        review.region === info.region &&
-        review.owner === info.owner &&
-        (!convert || (id && review.requestId === id)) &&
-        (review.requestId === undefined || review.requestId === id),
+      info.projectRef === ref &&
+      info.supabaseUrl === 'https://' + ref + '.supabase.co' &&
+      info.publishableKey &&
+      review.environment === cfg.stage &&
+      review.slug === info.slug &&
+      review.region === info.region &&
+      review.owner === info.owner &&
+      (!convert || (id && review.requestId === id)) &&
+      (review.requestId === undefined || review.requestId === id),
     )
   }
   async function checkEmpty(ref) {
