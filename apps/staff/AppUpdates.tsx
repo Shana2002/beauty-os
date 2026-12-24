@@ -135,7 +135,11 @@ export function useAppUpdates(disconnected: boolean) {
           />
         )}
       </View>
-      {!busy && (
+      {busy ? (
+        <View style={styles.track}>
+          <View style={[styles.fill, { width: `${progress}%` }]} />
+        </View>
+      ) : (
         <Text style={error ? s.warning : s.meta}>
           {error ||
             (disconnected && !ready
@@ -178,7 +182,15 @@ export function useAppUpdates(disconnected: boolean) {
 }
 
 const styles = StyleSheet.create({
-  notice: { backgroundColor: '#f9e9f0', paddingHorizontal: 16, paddingVertical: 10, gap: 5 },
+  notice: {
+    alignSelf: 'stretch',
+    backgroundColor: '#f9e9f0',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 5,
+  },
+  track: { height: 4, borderRadius: 2, backgroundColor: '#ead1dd' },
+  fill: { height: 4, borderRadius: 2, backgroundColor: '#7c2549' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   later: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 },
   settings: { alignItems: 'center', marginTop: 18, gap: 6, width: '100%', maxWidth: 520 },
