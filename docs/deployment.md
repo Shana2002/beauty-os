@@ -23,12 +23,18 @@ To use the Vercel domain for testing with the development Android build, set the
 
 Before using real salon data, configure the separate production project and its Auth redirects, remove the GitHub variable or set it to `production`, and run CI again. The default check rejects the shared development URL.
 
-## Android development prereleases
+## Android development updates
 
-The [Android development APK workflow](../.github/workflows/android.yaml) runs manually on `main`. Use a protected GitHub environment named `android-development`. Restrict it to `main` and limit access to the signing key.
+The [Android development APK workflow](../.github/workflows/android.yaml) distributes the shared testing build through [GitHub Releases](https://github.com/Shana2002/flash-salon-app/releases). Use the `android-development` GitHub environment. Allow the branch `main` and tags matching `v*.*.*`. Restrict who can push version tags and edit workflows. The workflow checks that the tagged commit belongs to `main`.
 
-- Add environment variables `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for the development project.
-- Add environment secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Use the same development certificate for in-place updates. Never commit a keystore. The Android production signing key belongs in a separate release process.
-- For each app update, increment the version and Android version code in `apps/staff/app.json`, and add `release-notes/<version>.md` with the changes and testing instructions.
-- Select **Actions → Android development APK → Run workflow**. Download the artifact containing the signed APK, SHA-256 file and release notes. Artifacts expire after 14 days. Verify the certificate and install over the previous test version before publishing.
-- To distribute a tested build publicly, create a GitHub prerelease at the tested commit using the matching notes and attach the APK and its checksum. Keep user data and privileged keys out of releases. The build workflow itself only creates an artifact.
+- Set environment variables `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for the existing shared development project. Changing the project also changes which local records the account can access.
+- Set environment secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Back up the original keystore securely. Never commit it. The [release script](../scripts/android-release.mjs) checks the public certificate fingerprint used by the existing Android debug builds. Use a separate signing key and distribution channel for production.
+
+### Publish a new version
+
+1. Increase both `expo.version` and `expo.android.versionCode` in [app.json](../apps/staff/app.json). Keep package `lk.flashsalon.staff`. Add `release-notes/<version>.md`, merge to `main` and check CI.
+2. For an optional trial, run **Actions → Android development APK → Run workflow** on `main`. Its artifact lasts 14 days. Install over an earlier test version and check a saved bill after restart.
+3. Push the matching tag from the tested commit. For example, for version 1.1.4 run `git tag v1.1.4` and `git push origin v1.1.4`. The workflow creates a public release with all three assets. Publishing a regular GitHub release with that tag also triggers the workflow. Leave its assets empty for the workflow. Drafts and prereleases are excluded from the update feed.
+4. Check the [latest manifest](https://github.com/Shana2002/flash-salon-app/releases/latest/download/update.json) and **Account → Check for updates** on an older build with the updater. The manifest supplies the package, version, version code, size and SHA-256 digest. The app constructs the versioned URL, for example `https://github.com/Shana2002/flash-salon-app/releases/download/v1.1.3/app.apk`. Reserve the repository's latest regular release for Android updates.
+
+The standalone app checks on launch and about every six hours while active and online. Users control the download and confirm installation in Android. The updater uses the app cache and leaves SQLite and SecureStore intact. Install 1.1.3 or later manually once on older devices. If installation fails, keep the existing app installed and verify the package, certificate and version code. See the [install instructions](../README.md#install-the-android-app).

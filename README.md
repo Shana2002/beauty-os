@@ -6,10 +6,10 @@
 
 Flash Salon Studio manages appointments, checkout, stock and daily cash reconciliation for a salon in Kochchikade, Sri Lanka. The Android staff app and web admin portal share a Supabase backend. Both use LKR and the Asia/Colombo business day.
 
-**[Download the Android APK · 1.0.1](https://github.com/Shana2002/flash-salon-app/releases/download/v1.0.1-dev.1/Flash-Salon-Studio-1.0.1-development.apk)** · [Release notes](https://github.com/Shana2002/flash-salon-app/releases/tag/v1.0.1-dev.1) · [SHA-256 checksum](https://github.com/Shana2002/flash-salon-app/releases/download/v1.0.1-dev.1/Flash-Salon-Studio-1.0.1-development.apk.sha256)
+**[Download the latest Android APK](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk)** · [Release notes](https://github.com/Shana2002/flash-salon-app/releases/latest) · [SHA-256 checksum](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk.sha256)
 
 > [!IMPORTANT]
-> This APK is a **development prerelease**. It connects to the shared development database. Use a test staff account and fictional customer details. Other testers can see changes you make.
+> This APK is a **development build**. It connects to the shared development database. Use a test staff account and fictional customer details. Other testers can see changes you make.
 
 [Install the APK](#install-the-android-app) · [Run locally](#run-locally) · [Try the workflows](#development-walkthroughs) · [Run checks](#check-the-implementation) · [Deploy](#builds-and-releases)
 
@@ -22,15 +22,19 @@ Flash Salon Studio manages appointments, checkout, stock and daily cash reconcil
 
 ## Install the Android app
 
-1. Download the APK and checksum above. In PowerShell, run `Get-FileHash .\Flash-Salon-Studio-1.0.1-development.apk -Algorithm SHA256` in the download folder and compare the result with the checksum.
-2. Open the APK on an Android 7.0 or newer device. Choose **Install**, or **Update** if you have the previous 1.0.0 development build.
+1. Download the APK and checksum above. In PowerShell, run `Get-FileHash .\app.apk -Algorithm SHA256` in the download folder and compare the result with the checksum.
+2. Open the APK on an Android 7.0 or newer device. Choose **Install** on a new device or **Update** over the previous development build.
 3. Sign in with an invited staff account. The APK runs without Expo Go or a local development server. To use your own local database, [run from source](#run-locally).
 
-[Version 1.0.1](release-notes/1.0.1.md) adds the Flash launcher icon, startup screen and in-app branding. Developed by [bytelooptechnologies.com](https://bytelooptechnologies.com).
+**Updating without losing saved work.** Install [1.1.3](release-notes/1.1.3.md) or later once using the link above. Future releases appear in the app. Save open forms and sync if possible, then tap **Update**. Allow installation from Flash Salon Studio if prompted and confirm **Update** in Android. Tap **Later** to postpone. You can check again on the sign-in screen or under **Account**.
+
+**Do not uninstall or clear storage.** If Android rejects the update, keep the existing installation and contact the developer. The installer must recognize the same package and signing certificate to preserve local records.
+
+Developed by [bytelooptechnologies.com](https://bytelooptechnologies.com).
 
 ## Offline work in Android 1.1.0
 
-Use a build of [1.1.0](release-notes/1.1.0.md) or later. The older download above predates offline storage. Sign in online and let the app load the catalog, employee roster, current drawer, categories, recent customers and seven days of appointments. Open or refresh today's drawer online before taking payments. Search for other customer profiles and open other calendar dates online to cache them.
+Use a build of [1.1.0](release-notes/1.1.0.md) or later. Sign in online and let the app load the catalog, employee roster, current drawer, categories, recent customers and seven days of appointments. Open or refresh today's drawer online before taking payments. Search for other customer profiles and open other calendar dates online to cache them.
 
 The same staff member can reopen the app offline for up to 12 hours of inactivity. A new login, account switch or expired session needs internet. The app saves the open bill, submitted payments, customer edits, bookings, visit changes and expenses with receipt attachments in private SQLite storage on that device. Unsubmitted forms other than the bill are temporary. The customer list includes up to 500 recent or previously loaded profiles. A date without a downloaded schedule uses the saved roster for tentative bookings.
 
@@ -77,11 +81,11 @@ The staff URL reaches the host from the Android emulator. For a physical device,
 | --- | --- | --- |
 | [CI](.github/workflows/ci.yaml) | Branch pushes, pull requests and manual runs | Checks types, runs unit and database tests, builds the portal and bundles the Android app. |
 | [Vercel deployment](.github/workflows/deploy.yaml) | Successful CI on `main` | Builds the portal with production settings and deploys `apps/admin/dist`. |
-| [Android development APK](.github/workflows/android.yaml) | Manual run on `main` | Creates a signed APK, checksum and release notes as a GitHub Actions artifact. |
+| [Android development APK](.github/workflows/android.yaml) | Version tag, published release or manual run on `main` | Tests, builds and signs the APK. Tagged builds publish the APK, checksum and update manifest to GitHub Releases. |
 
 **Vercel setup.** Add `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub repository secrets. Configure the production Supabase URL, publishable key and environment in Vercel. When all three secrets are absent, CI can pass with deployment skipped. Check the deployment job for the published URL.
 
-**Android releases.** Configure the `android-development` environment, then choose **Actions → Android development APK → Run workflow**. Download the artifact within 14 days. Publishing a [GitHub release](https://github.com/Shana2002/flash-salon-app/releases) is a separate step.
+**Android releases.** Increment both versions in `apps/staff/app.json`, add matching release notes and push a `vX.Y.Z` tag from tested `main`. The workflow publishes the [GitHub release](https://github.com/Shana2002/flash-salon-app/releases). A manual run on `main` only builds a test artifact.
 
 See [deployment and signing instructions](docs/deployment.md) for the full configuration. Before launch, complete the [hosted recovery drill](docs/recovery.md) and [device pilot](Flash-Salon-Phase-Plan.md#phase-8).
 

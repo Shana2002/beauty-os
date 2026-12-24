@@ -39,6 +39,7 @@ import { useNetworkState } from 'expo-network'
 import { ConnectionError } from '@flash/shared'
 import { Workspace, openWork, remember, restore, forget, SyncBanner, SyncStatus } from './Work'
 import { expired as isExpired, type Draft } from './offline'
+import { useAppUpdates } from './AppUpdates'
 
 declare const process: { env: Record<string, string | undefined> }
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
@@ -79,6 +80,7 @@ export default function App() {
 function Session({ notice, close }: { notice: string; close: (note: string) => void }) {
   const network = useNetworkState()
   const disconnected = network.isConnected === false || network.isInternetReachable === false
+  const updates = useAppUpdates(disconnected)
   const wide = useWindowDimensions().width >= 760
   const [client] = useState<Client | null>(createStaffClient)
   const [saved] = useState(() => {
@@ -353,10 +355,12 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
               <Text style={s.white}>{busy ? 'Signing in…' : 'Sign in'}</Text>
             </Pressable>
           </View>
+          {updates.settings}
           <DeveloperCredit />
         </ScrollView>
       ) : (
         <Workspace.Provider value={work}>
+          {!covered && updates.banner}
           {!covered && <SyncBanner open={() => toggle(true)} />}
           <View style={[s.full, wide && s.horizontal, covered && { display: 'none' }]}>
             {wide && nav}
@@ -423,6 +427,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                   </Pressable>
                 </View>
                 <SyncStatus />
+                {updates.settings}
                 <View style={s.panel}>
                   <View style={s.identity}>
                     <Text style={s.initials}>{initials(account.name)}</Text>

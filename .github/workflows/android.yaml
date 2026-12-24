@@ -2,13 +2,24 @@ name: Android development APK
 
 on:
   workflow_dispatch:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  release:
+    types: [published]
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-development
+  cancel-in-progress: false
 
 jobs:
   apk:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'push' ||
+      (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: android-development
@@ -21,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -29,9 +41,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Check development configuration and release notes
         run: |
-          [[ "$EXPO_PUBLIC_SUPABASE_URL" == https://* ]]
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          [[ "$EXPO_PUBLIC_SUPABASE_URL" == https://ctrrbykwbsggdpcxbjjb.supabase.co ]]
           [[ "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
           version="$(node -p "require('./apps/staff/app.json').expo.version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Android release tag must be v$version"
+            exit 1
+          fi
           test -s "release-notes/$version.md"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -41,6 +60,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Ensure Android build tools are installed
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
+          fi
       - name: Build standalone universal APK
         working-directory: apps/staff
         env:
@@ -62,23 +86,30 @@ jobs:
           trap 'rm -f "$keystore"' EXIT
           printf '%s' "${KEYSTORE_BASE64:?Missing Android signing key}" | base64 --decode > "$keystore"
           tools="$ANDROID_HOME/build-tools/37.0.0"
-          apk="Flash-Salon-Studio-$VERSION-development.apk"
           mkdir -p dist
           "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "${KEY_ALIAS:?Missing alias}" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
-            --out "dist/$apk" apps/staff/android/app/build/outputs/apk/release/app-release.apk
-          "$tools/apksigner" verify --verbose --print-certs "dist/$apk"
-          "$tools/zipalign" -c -P 16 4 "dist/$apk"
+            --out dist/app.apk apps/staff/android/app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --verbose --print-certs dist/app.apk | tee dist/signer.txt
+          "$tools/zipalign" -c -P 16 4 dist/app.apk
+          "$tools/aapt2" dump badging dist/app.apk > dist/badging.txt
+      - name: Check compatibility and generate the update manifest
+        run: |
+          node scripts/android-release.mjs
           cp "release-notes/$VERSION.md" dist/RELEASE_NOTES.md
-          cd dist
-          sha256sum "$apk" > "$apk.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Flash-Salon-Studio-${{ env.VERSION }}-development
           path: |
-            dist/*.apk
-            dist/*.sha256
+            dist/app.apk
+            dist/app.apk.sha256
+            dist/update.json
             dist/RELEASE_NOTES.md
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Publish Android update
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/android-release.mjs --publish
