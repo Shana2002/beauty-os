@@ -342,6 +342,7 @@ test('fresh setup reuses the approved queued project and invites the owner exact
     schema: async (j) => assert.equal(j.info.action, 'fresh'),
     configure: ok,
     verify: ok,
+    launchCheck: async () => 'Awaiting shop domain',
     owner: async () => false,
     invite: async () => invites++,
     publishable: async (target, key) => {
@@ -350,6 +351,11 @@ test('fresh setup reuses the approved queued project and invites the owner exact
     },
     publish: ok,
   }
+  await provision(state, job, provider, cfg, ok)
+  assert.equal(job.step, 'Awaiting shop domain')
+  assert.equal(invites, 0)
+  assert.equal(state.shops.length, 0)
+  provider.launchCheck = async () => null
   await provision(state, job, provider, cfg, ok)
   await provision(state, job, provider, cfg, ok)
   assert.equal(invites, 1)
