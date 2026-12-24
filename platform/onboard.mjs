@@ -10,7 +10,7 @@ export function routing(shops, cfg) {
 }
 export async function provision(state, job, provider, cfg, save) {
   if (job.step === 'complete') return
-  const info = intent(job.info, cfg)
+  let info = intent(job.info, cfg)
   const name = 'beautyos-' + cfg.stage + '-' + job.id
   async function step(key, action) {
     job.step = key
@@ -20,9 +20,24 @@ export async function provision(state, job, provider, cfg, save) {
     await save()
   }
   try {
+    // Only an explicit approval bound to this queued request may change a legacy manual job.
+    if (
+      info.action === 'adopt' &&
+      info.publishableKey &&
+      job.step === 'queued' &&
+      !job.done.length &&
+      !job.requested &&
+      job.ref === info.projectRef &&
+      provider.approvedFresh?.(job, true)
+    ) {
+      info = intent({ ...info, action: 'fresh' }, cfg)
+      job.info = info
+    }
     await step('project', async () => {
-      if (info.action === 'adopt' && job.ref !== info.projectRef)
+      if (info.action !== 'create' && job.ref !== info.projectRef)
         throw Error('Existing project mismatch')
+      if (info.action === 'fresh' && !provider.approvedFresh(job))
+        throw Error('Missing fresh project approval')
       if (!job.ref) {
         const matches = await provider.find(name)
         if (matches.length > 1 || (!matches.length && job.requested))
@@ -56,7 +71,7 @@ export async function provision(state, job, provider, cfg, save) {
     await step('access', async () => {
       await provider.verify(job)
     })
-    if (info.action === 'create' && !job.done.includes('invite')) {
+    if (info.action !== 'adopt' && !job.done.includes('invite')) {
       await step('invite', async () => {
         const invited = await provider.owner(job)
         if (invited) return
