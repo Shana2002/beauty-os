@@ -94,15 +94,18 @@ export function providers(env, cfg) {
   }
   const credentials = ({ slug, action }) => {
     if (action === 'create' || action === 'fresh') invitationSmtp(env, cfg.stage, { slug, action })
+    // Approved blank projects use the scoped token's short-lived database login.
+    if (action === 'fresh') return undefined
     const pass = JSON.parse(get('SHOP_DATABASE_PASSWORDS'))[slug]
     if (typeof pass !== 'string' || pass.length < 16) throw Error('Missing database password')
     return pass
   }
   const cli = (ref, info, args) => {
     if (command('supabase', ['--version']) !== '3.6.0') throw Error('Unexpected Supabase CLI')
+    const password = credentials(info)
     return command('supabase', [...args, '--remote=' + projectRef.parse(ref), '--yes'], {
       SUPABASE_ACCESS_TOKEN: token,
-      SUPABASE_DB_PASSWORD: credentials(info),
+      ...(password ? { SUPABASE_DB_PASSWORD: password } : {}),
     })
   }
   async function push(ref, info, dry) {
@@ -111,8 +114,8 @@ export function providers(env, cfg) {
   async function identity(ref, info) {
     const meta = await api(ref)
     if (
-      meta.ref !== ref ||
-      meta.organization_slug !== org ||
+      (meta.ref ?? meta.id) !== ref ||
+      (meta.organization_slug ?? meta.organization_id) !== org ||
       (info.region && meta.region !== info.region)
     )
       throw Error('Wrong organization or region')
