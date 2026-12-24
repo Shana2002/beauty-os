@@ -21,6 +21,8 @@ export async function provision(state, job, provider, cfg, save) {
   }
   try {
     await step('project', async () => {
+      if (info.action === 'adopt' && job.ref !== info.projectRef)
+        throw Error('Existing project mismatch')
       if (!job.ref) {
         const matches = await provider.find(name)
         if (matches.length > 1 || (!matches.length && job.requested))
@@ -86,7 +88,7 @@ export async function provision(state, job, provider, cfg, save) {
           configVersion: 1,
           projectRef: job.ref,
           supabaseUrl: 'https://' + job.ref + '.supabase.co',
-          publishableKey: await provider.publishable(job.ref),
+          publishableKey: await provider.publishable(job.ref, info.publishableKey),
           branding: { accentColor: '#633D50', logoUrl: null, receiptFooter: '' },
         },
       }
