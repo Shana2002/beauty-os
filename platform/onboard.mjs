@@ -71,6 +71,14 @@ export async function provision(state, job, provider, cfg, save) {
     await step('access', async () => {
       await provider.verify(job)
     })
+    if (info.action === 'fresh' && !job.done.includes('invite')) {
+      const hold = await provider.launchCheck(job, routing(state.shops, cfg))
+      if (hold) {
+        job.step = hold
+        await save()
+        return
+      }
+    }
     if (info.action !== 'adopt' && !job.done.includes('invite')) {
       await step('invite', async () => {
         const invited = await provider.owner(job)
