@@ -47,7 +47,7 @@ export function invitationSmtp(env, stage, { slug, action }) {
   const overrides = JSON.parse(env.SHOP_SMTP || '{}')
   const hasOverride = Object.hasOwn(overrides, slug)
   let smtp = hasOverride ? overrides[slug] : undefined
-  if (action !== 'create') return smtp
+  if (action !== 'create' && action !== 'fresh') return smtp
 
   if (!hasOverride && stage === 'staging' && env.STAGING_SMTP_CONFIG) {
     const defaults = JSON.parse(env.STAGING_SMTP_CONFIG)
@@ -93,7 +93,7 @@ export function providers(env, cfg) {
     return report.fingerprint
   }
   const credentials = ({ slug, action }) => {
-    if (action === 'create') invitationSmtp(env, cfg.stage, { slug, action })
+    if (action === 'create' || action === 'fresh') invitationSmtp(env, cfg.stage, { slug, action })
     const pass = JSON.parse(get('SHOP_DATABASE_PASSWORDS'))[slug]
     if (typeof pass !== 'string' || pass.length < 16) throw Error('Missing database password')
     return pass
@@ -116,6 +116,51 @@ export function providers(env, cfg) {
       (info.region && meta.region !== info.region)
     )
       throw Error('Wrong organization or region')
+  }
+  function approvedFresh({ id, ref, info }, convert = false) {
+    const review = JSON.parse(env.ADOPTION_APPROVALS || '{}')[ref]
+    return Boolean(
+      review?.mode === 'fresh' &&
+        info.projectRef === ref &&
+        info.supabaseUrl === 'https://' + ref + '.supabase.co' &&
+        info.publishableKey &&
+        review.environment === cfg.stage &&
+        review.slug === info.slug &&
+        review.region === info.region &&
+        review.owner === info.owner &&
+        (!convert || (id && review.requestId === id)) &&
+        (review.requestId === undefined || review.requestId === id),
+    )
+  }
+  async function checkEmpty(ref) {
+    const [row] = await sql(
+      ref,
+      `select to_regnamespace('salon') is null
+        and not exists (select from auth.users)
+        and not exists (select from storage.objects)
+        and not exists (select from storage.buckets)
+        and not exists (
+          select from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where c.relkind in ('r','p','v','m','S','f')
+            and n.nspname !~ '^pg_' and n.nspname not in (
+              'information_schema','auth','storage','extensions','vault','supabase_migrations',
+              'realtime','_realtime','graphql','graphql_public','supabase_functions','net',
+              'cron','pgsodium','pgsodium_masks','pgbouncer','pgmq','pgmq_public'
+            )
+            and not exists (select from pg_depend d where d.classid = 'pg_class'::regclass
+              and d.objid = c.oid and d.deptype = 'e')
+        )
+        and not exists (
+          select from pg_proc p where p.pronamespace = 'public'::regnamespace
+            and not exists (select from pg_depend d where d.classid = 'pg_proc'::regclass
+              and d.objid = p.oid and d.deptype = 'e')
+        ) as clean`,
+    )
+    if (row?.clean !== true) throw Error('Fresh project is not empty')
+    const functions = await api(ref, '/functions')
+    if (!Array.isArray(functions) || functions.length) throw Error('Review existing functions')
+    const auth = await api(ref, '/config/auth')
+    if (auth.uri_allow_list || auth.smtp_host) throw Error('Review existing Auth configuration')
   }
   async function ready({ ref, info }) {
     await identity(ref, info)
@@ -181,6 +226,7 @@ export function providers(env, cfg) {
     history,
     inspect,
     credentials,
+    approvedFresh,
     ready,
     publishable,
     snapshot,
@@ -211,9 +257,19 @@ export function providers(env, cfg) {
       credentials(info)
       const applied = await history(ref)
       const pending = checkHistory(versions, applied)
+      if (info.action === 'fresh') {
+        if (!approvedFresh(job)) throw Error('Missing fresh project approval')
+        if (!applied.length && !job.baseline) {
+          await checkEmpty(ref)
+        } else {
+          if (!job.baseline || pending.length) throw Error('Review partial installation')
+          await verifyBinding(ref, shopId)
+          if ((await access(ref)) !== job.baseline) throw Error('Fresh project drift')
+        }
+      }
       if (info.action === 'adopt') {
         const review = JSON.parse(get('ADOPTION_APPROVALS'))[ref]
-        if (!review || review.slug !== info.slug || !applied.length)
+        if (!review || review.mode === 'fresh' || review.slug !== info.slug || !applied.length)
           throw Error('Unverified adoption')
         const [owners] = await sql(
           ref,
@@ -230,7 +286,7 @@ export function providers(env, cfg) {
             throw Error('Baseline mismatch')
         }
       }
-      if (!applied.length) {
+      if (!applied.length && info.action !== 'fresh') {
         const [row] = await sql(
           ref,
           "select to_regnamespace('salon') is null and not exists(select from auth.users) and not exists(select from storage.objects) as clean",
@@ -265,7 +321,7 @@ export function providers(env, cfg) {
         urls.push('https://' + cfg.alias, 'https://' + cfg.alias + '/welcome')
       const prior = await api(ref, '/config/auth')
       if (
-        info.action === 'adopt' &&
+        info.action !== 'create' &&
         (prior.uri_allow_list || '').split(',').some((u) => u && !urls.includes(u))
       )
         throw Error('Review existing redirects')
