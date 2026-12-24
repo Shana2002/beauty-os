@@ -27,7 +27,27 @@ export function command(tool, args, values = {}, cwd = '.') {
       maxBuffer: 16 * 1024 * 1024,
       windowsHide: true,
     }).trim()
-  } catch {
+  } catch (error) {
+    if (tool === 'supabase') {
+      // Never forward CLI output, commands, connection details or error objects.
+      const detail = String(error?.stderr ?? '') + ' ' + String(error?.stdout ?? '')
+      const reason =
+        [
+          [/unknown (flag|command|option)|unrecognized option/i, 'option'],
+          [
+            /permission denied|forbidden|unauthorized|not authorized|insufficient|privilege|status (401|403)/i,
+            'permissions',
+          ],
+          [/password|SASL|authentication failed/i, 'login'],
+          [/timeout|timed out|connection refused|connect to|network is unreachable/i, 'connection'],
+          [/does not exist|not found|no such file/i, 'missing object'],
+          [/already exists|duplicate key/i, 'conflict'],
+          [/syntax error/i, 'syntax'],
+          [/migration/i, 'migration'],
+        ].find(([pattern]) => pattern.test(detail))?.[1] ?? 'other'
+      const part = ['db', 'secrets', 'functions', '--version'].includes(args[0]) ? args[0] : 'other'
+      console.error('Supabase CLI:', part, args.includes('--dry-run') ? 'preview' : 'run', reason)
+    }
     throw Error(tool + ' failed')
   }
 }
@@ -39,7 +59,21 @@ export async function request(url, token, method = 'GET', data) {
     signal: AbortSignal.timeout(60000),
     redirect: 'error',
   })
-  if (!response.ok) throw Error('Provider rejected operation')
+  if (!response.ok) {
+    const path = new URL(url).pathname
+    const scope =
+      [
+        '/database/query/read-only',
+        '/database/query',
+        '/api-keys',
+        '/functions',
+        '/config/auth',
+        '/items',
+        '/health',
+      ].find((p) => path.endsWith(p)) ?? 'other'
+    console.error('Worker provider:', scope, method, response.status)
+    throw Error('Provider rejected operation')
+  }
   const raw = await response.text()
   return raw ? JSON.parse(raw) : null
 }
@@ -257,6 +291,7 @@ export function providers(env, cfg) {
     },
     async schema(job) {
       const { ref, info, shopId } = job
+      console.info('Setup mode:', info.action)
       credentials(info)
       const applied = await history(ref)
       const pending = checkHistory(versions, applied)
@@ -396,7 +431,10 @@ export function providers(env, cfg) {
           redirect: 'error',
         },
       )
-      if (!res.ok) throw Error('Invitation failed')
+      if (!res.ok) {
+        console.error('Worker provider: invite', res.status)
+        throw Error('Invitation failed')
+      }
     },
     async publish(rows) {
       const prior = await live()
