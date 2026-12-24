@@ -8,7 +8,8 @@ import { service } from '../platform/http.mjs'
 import { localPanel } from '../platform/local-panel.mjs'
 import { providers } from '../platform/providers.mjs'
 import { affected, workflowRun } from '../platform/release.mjs'
-import { empty, status } from '../platform/store.mjs'
+import { empty, reserve, status } from '../platform/store.mjs'
+import { provision } from '../platform/onboard.mjs'
 
 const origin = 'http://admin.localhost:5173'
 const local = { SHOP_ENV: 'local' }
@@ -241,6 +242,119 @@ test('worker checks the selected publishable key and rejects a mismatch before s
   })
   assert.equal(await p.publishable(ref, key), key)
   await assert.rejects(p.ready({ ref, info: { publishableKey: key + 'x' } }), /publishable key/)
+})
+
+test('fresh manual setup requires a URL, a key and an explicit project selection', async () => {
+  const { op } = panel()
+  const ref = 'd'.repeat(20)
+  const request = {
+    name: 'Orchid',
+    action: 'fresh',
+    slug: 'orchid',
+    owner: 'owner@example.test',
+    host: 'orchid.localhost',
+    region: 'ap-south-1',
+    environment: 'local',
+    projectRef: ref,
+    supabaseUrl: 'https://' + ref + '.supabase.co',
+    publishableKey: 'sb_publishable_fixture_fresh',
+  }
+  for (const invalid of [
+    { projectRef: undefined },
+    { publishableKey: undefined },
+    { supabaseUrl: undefined },
+    { action: 'create' },
+  ])
+    assert.equal((await op({ request: { ...request, ...invalid } })).status, 400)
+  assert.equal((await op({ request })).status, 200)
+  assert.equal((await op()).data.jobs.length, 0)
+  assert.equal((await op({ request, confirm: request.host })).status, 202)
+  const job = (await op()).data.jobs[0]
+  assert.equal(job.action, 'fresh')
+  assert.equal(job.projectRef, ref)
+  assert.ok(!JSON.stringify(job).includes(request.publishableKey))
+})
+
+test('fresh approval is bound to the owner and project and refuses a nonempty database', async (t) => {
+  const ref = 'd'.repeat(20)
+  const info = {
+    action: 'fresh',
+    slug: 'orchid',
+    owner: 'owner@example.test',
+    region: 'ap-south-1',
+    projectRef: ref,
+    supabaseUrl: 'https://' + ref + '.supabase.co',
+    publishableKey: 'sb_publishable_fixture_fresh',
+  }
+  const approved = {
+    mode: 'fresh',
+    environment: 'staging',
+    slug: info.slug,
+    owner: info.owner,
+    region: info.region,
+    requestId: 'original',
+  }
+  const env = {
+    SUPABASE_ORG: 'test',
+    SUPABASE_ACCESS_TOKEN: 'test',
+    SHOP_DATABASE_PASSWORDS: JSON.stringify({ orchid: 'only-test-placeholder' }),
+    STAGING_SMTP_CONFIG: JSON.stringify({ host: 'smtp', port: 465, user: 'a', sender: 'a' }),
+    STAGING_SMTP_PASSWORD: 'test',
+    ADOPTION_APPROVALS: JSON.stringify({ [ref]: approved }),
+  }
+  const p = providers(env, { stage: 'staging' })
+  const job = { ref, info, id: approved.requestId }
+  assert.ok(p.approvedFresh(job, true))
+  assert.ok(!p.approvedFresh({ ...job, id: 'different' }, true))
+  assert.ok(!p.approvedFresh({ ...job, info: { ...info, owner: 'wrong@example.test' } }))
+  assert.ok(!p.approvedFresh({ ...job, ref: 'c'.repeat(20) }))
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.ok(url.endsWith('/database/query/read-only'))
+    return Response.json([reads++ === 0 ? { present: false, existing: false } : { clean: false }])
+  })
+  await assert.rejects(p.schema(job), /not empty/)
+  assert.equal(reads, 2)
+})
+
+test('fresh setup reuses the approved queued project and invites the owner exactly once', async () => {
+  const ref = 'd'.repeat(20)
+  const info = {
+    name: 'Orchid',
+    action: 'adopt',
+    slug: 'orchid',
+    owner: 'owner@example.test',
+    host: 'orchid.example.org',
+    region: 'ap-south-1',
+    environment: 'staging',
+    projectRef: ref,
+    supabaseUrl: 'https://' + ref + '.supabase.co',
+    publishableKey: 'sb_publishable_fixture_fresh',
+  }
+  const cfg = { stage: 'staging', base: 'example.org' }
+  const state = empty()
+  const job = reserve(state, info)
+  let invites = 0
+  const ok = async () => {}
+  const provider = {
+    approvedFresh: (j) => j.id === job.id,
+    ready: async (j) => assert.equal(j.ref, ref),
+    schema: async (j) => assert.equal(j.info.action, 'fresh'),
+    configure: ok,
+    verify: ok,
+    owner: async () => false,
+    invite: async () => invites++,
+    publishable: async (target, key) => {
+      assert.equal(target, ref)
+      return key
+    },
+    publish: ok,
+  }
+  await provision(state, job, provider, cfg, ok)
+  await provision(state, job, provider, cfg, ok)
+  assert.equal(invites, 1)
+  assert.equal(state.shops[0].config.projectRef, ref)
+  assert.equal(state.shops[0].config.publishableKey, info.publishableKey)
 })
 
 test('release links point to the protected workflow run and operator logic triggers a web build', () => {
