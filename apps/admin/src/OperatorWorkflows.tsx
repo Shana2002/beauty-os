@@ -57,6 +57,7 @@ export function AddShop({
 }: Managed & { api: Session; finish: () => void }) {
   const [action, change] = useState('create')
   const manual = action === 'manual'
+  const [mode, setMode] = useState('adopt')
   const [address, setAddress] = useState('')
   const [custom, setCustom] = useState(false)
   const [review, show] = useState<{ request: Request; cost: string }>()
@@ -94,7 +95,7 @@ export function AddShop({
     if (manual && !/^sb_publishable_[A-Za-z0-9_-]{10,180}$/.test(key))
       return fail('Use the sb_publishable_ key. Never enter a secret or service role key.')
     const request: Request = {
-      action: manual ? 'adopt' : action,
+      action: manual ? mode : action,
       name: field('name'),
       slug: address,
       host,
@@ -185,6 +186,7 @@ export function AddShop({
               value={action}
               onChange={(e) => {
                 change(e.target.value)
+                setMode('adopt')
                 fail('')
               }}
             >
@@ -196,6 +198,25 @@ export function AddShop({
         </div>
         {manual && (
           <>
+            <label>
+              Project setup
+              <select
+                name="projectSetup"
+                value={mode}
+                onChange={(e) => {
+                  setMode(e.target.value)
+                  fail('')
+                }}
+              >
+                <option value="fresh">Fresh Project</option>
+                <option value="adopt">Existing Project</option>
+              </select>
+            </label>
+            <p className="op-note">
+              {mode === 'fresh'
+                ? 'Install BeautyOS in an empty Supabase project. The worker checks approval and project contents before setup, then invites the owner.'
+                : 'Connect a project that already has BeautyOS. The worker verifies the existing owner, database and approval. No invitation is sent.'}
+            </p>
             <label>
               Supabase Project URL
               <input
@@ -219,10 +240,6 @@ export function AddShop({
               />
               <span>Use the public key from Supabase Settings → API Keys.</span>
             </label>
-            <p className="op-note">
-              Connect an existing BeautyOS installation. The worker checks the owner, database and
-              project approval before activation. No new project or invitation is created.
-            </p>
           </>
         )}
         {action === 'adopt' && (
@@ -251,6 +268,8 @@ export function AddShop({
             <dd>{review.request.supabaseUrl ?? review.request.projectRef ?? 'Create new'}</dd>
             {review.request.publishableKey && (
               <>
+                <dt>Setup</dt>
+                <dd>{review.request.action === 'fresh' ? 'Fresh Project' : 'Existing Project'}</dd>
                 <dt>Publishable key</dt>
                 <dd>••••{review.request.publishableKey.slice(-4)}</dd>
               </>
@@ -337,6 +356,7 @@ export function SetupQueue({ data, showShop, update, busy }: View & Managed) {
           <div className="op-line">
             <div>
               <h2>{job.name}</h2>
+              {job.action === 'fresh' && <p>Fresh Project</p>}
               <p>
                 {job.host} · {job.region} · {job.projectRef ?? 'New project'}
               </p>
@@ -347,7 +367,7 @@ export function SetupQueue({ data, showShop, update, busy }: View & Managed) {
           </div>
           <ol>
             {Object.entries(steps)
-              .filter(([key]) => key !== 'invite' || job.action === 'create')
+              .filter(([key]) => key !== 'invite' || job.action !== 'adopt')
               .map(([key, label]) => (
                 <li
                   key={key}
