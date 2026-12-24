@@ -26,7 +26,27 @@ type Request = {
   region: string
   environment: string
   projectRef?: string
+  supabaseUrl?: string
+  publishableKey?: string
 }
+
+async function checkConnection(url: string, key: string) {
+  const response = await fetch(url + '/auth/v1/settings', {
+    headers: { apikey: key },
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => {
+    throw Error('Could not reach Supabase. Check the project URL and try again.')
+  })
+  if (response.status === 401 || response.status === 403)
+    throw Error('Supabase rejected this key. Copy the publishable key from the same project.')
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+    throw Error('Supabase Auth is unavailable. Check that the project is running.')
+}
+
 type Managed = { data: Directory; busy: boolean; update: Update }
 export function AddShop({
   api,
@@ -36,6 +56,7 @@ export function AddShop({
   finish,
 }: Managed & { api: Session; finish: () => void }) {
   const [action, change] = useState('create')
+  const manual = action === 'manual'
   const [address, setAddress] = useState('')
   const [custom, setCustom] = useState(false)
   const [review, show] = useState<{ request: Request; cost: string }>()
@@ -67,8 +88,13 @@ export function AddShop({
       )
     if (action === 'adopt' && !projectRef.safeParse(field('ref')).success)
       return fail('Enter the verified project reference using 20 lowercase letters.')
-    const request = {
-      action,
+    const match = /^https:\/\/([a-z]{20})\.supabase\.co\/?$/.exec(field('projectUrl'))
+    const key = field('publishableKey')
+    if (manual && !match) return fail('Enter a project URL like https://<reference>.supabase.co.')
+    if (manual && !/^sb_publishable_[A-Za-z0-9_-]{10,180}$/.test(key))
+      return fail('Use the sb_publishable_ key. Never enter a secret or service role key.')
+    const request: Request = {
+      action: manual ? 'adopt' : action,
       name: field('name'),
       slug: address,
       host,
@@ -77,8 +103,15 @@ export function AddShop({
       environment: data.environment,
       ...(action === 'adopt' ? { projectRef: field('ref') } : {}),
     }
+    if (manual && match) {
+      request.projectRef = match[1]
+      request.supabaseUrl = 'https://' + match[1] + '.supabase.co'
+      request.publishableKey = key
+    }
     wait(true)
     try {
+      if (request.supabaseUrl && data.environment !== 'local')
+        await checkConnection(request.supabaseUrl, key)
       const { cost } = await api.post<{ cost: string }>({ request })
       show({ request, cost })
     } catch (err) {
@@ -147,12 +180,51 @@ export function AddShop({
           </label>
           <label>
             Project
-            <select name="action" value={action} onChange={(e) => change(e.target.value)}>
+            <select
+              name="action"
+              value={action}
+              onChange={(e) => {
+                change(e.target.value)
+                fail('')
+              }}
+            >
               <option value="create">Create new</option>
               <option value="adopt">Use existing</option>
+              <option value="manual">Connect manually</option>
             </select>
           </label>
         </div>
+        {manual && (
+          <>
+            <label>
+              Supabase Project URL
+              <input
+                type="url"
+                name="projectUrl"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://abcdefghijklmnopqrst.supabase.co"
+              />
+            </label>
+            <label>
+              Publishable Key
+              <input
+                name="publishableKey"
+                type="password"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="sb_publishable_…"
+              />
+              <span>Use the public key from Supabase Settings → API Keys.</span>
+            </label>
+            <p className="op-note">
+              Connect an existing BeautyOS installation. The worker checks the owner, database and
+              project approval before activation. No new project or invitation is created.
+            </p>
+          </>
+        )}
         {action === 'adopt' && (
           <label>
             Verified project reference
@@ -176,7 +248,13 @@ export function AddShop({
             <dt>Environment</dt>
             <dd>{review.request.environment}</dd>
             <dt>Project</dt>
-            <dd>{review.request.projectRef ?? 'Create new'}</dd>
+            <dd>{review.request.supabaseUrl ?? review.request.projectRef ?? 'Create new'}</dd>
+            {review.request.publishableKey && (
+              <>
+                <dt>Publishable key</dt>
+                <dd>••••{review.request.publishableKey.slice(-4)}</dd>
+              </>
+            )}
           </dl>
           <p className="op-note">{review.cost}</p>
         </>
