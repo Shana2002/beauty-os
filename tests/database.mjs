@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ownerReport, reportTotals, reportCsv, topics } from '../packages/shared/src/reports.ts'
 import { archiveReceipts, verifyReceipts } from '../scripts/receipts.mjs'
-import { openSync, closeSync, cpSync } from 'node:fs'
+import { openSync, closeSync, cpSync, chmodSync } from 'node:fs'
 import { randomBytes, randomInt } from 'node:crypto'
 import {
   existsSync,
@@ -119,6 +119,7 @@ async function recoveryDrill() {
   cpSync(db, backup, { recursive: true })
   db = join(dir, 'restored-db')
   cpSync(backup, db, { recursive: true })
+  if (process.platform !== 'win32') chmodSync(db, 0o700)
   await startServer()
   assert.equal(snapshot(), original)
   verifyReceipts(archive, restored)
