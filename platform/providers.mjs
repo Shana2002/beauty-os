@@ -119,6 +119,7 @@ export function providers(env, cfg) {
   }
   async function ready({ ref, info }) {
     await identity(ref, info)
+    if (info.publishableKey) await publishable(ref, info.publishableKey)
     for (let step = 0; step < 40; step++) {
       const services = await api(ref, '/health?services=auth,db,rest,storage,realtime')
       if (services.length >= 5 && services.every((s) => s.healthy && s.status === 'ACTIVE_HEALTHY'))
@@ -128,8 +129,10 @@ export function providers(env, cfg) {
     throw Error('Health timeout')
   }
   const keys = (ref) => api(ref, '/api-keys?reveal=true')
-  async function publishable(ref) {
-    const key = (await keys(ref)).find((k) => k.type === 'publishable')?.api_key
+  async function publishable(ref, expected) {
+    const key = (await keys(ref)).find(
+      (k) => k.type === 'publishable' && (expected === undefined || k.api_key === expected),
+    )?.api_key
     if (!key?.startsWith('sb_publishable_')) throw Error('Missing publishable key')
     return key
   }
@@ -372,7 +375,8 @@ export function providers(env, cfg) {
       await verifyBinding(target, shopId)
       if (checkHistory(versions, await history(target)).length) throw Error('Migration incomplete')
       const fingerprint = await access(target)
-      const key = await publishable(target)
+      const selected = row.config?.publishableKey ?? row.info?.publishableKey
+      const key = await publishable(target, selected)
       if (row.config && row.config.publishableKey !== key) throw Error('Key drift')
       for (const path of ['rest/v1/rpc/my_access', 'functions/v1/invite-employee']) {
         const result = await fetch('https://' + target + '.supabase.co/' + path, {
