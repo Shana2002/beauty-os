@@ -16,7 +16,7 @@ export type Setup = {
   shopId: string
   name: string
   host: string
-  action: 'adopt' | 'create'
+  action: 'adopt' | 'create' | 'fresh'
   region: string
   done: string[]
   step: string
