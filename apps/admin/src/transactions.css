@@ -7,10 +7,10 @@
   overflow-wrap: anywhere;
 }
 .transactions small {
-  color: #726773;
+  color: var(--muted);
 }
 .transactions details {
-  border-bottom: 1px solid #eee4ea;
+  border-bottom: 1px solid var(--border);
 }
 .transactions summary {
   cursor: pointer;
@@ -47,7 +47,7 @@
 }
 .transactions p {
   font-size: 14px;
-  color: #675967;
+  color: var(--muted);
 }
 .transactions .payment-note {
   color: #864700;
@@ -68,7 +68,7 @@
   display: grid;
   gap: 10px;
   padding: 14px 0;
-  border-top: 1px solid #eee4ea;
+  border-top: 1px solid var(--border);
 }
 .record-tools select {
   width: auto;

@@ -301,7 +301,7 @@ function EditProfile({
                 onChange={(e) => change({ birthday: e.target.value || null })}
               />
             </label>
-            <div className="suggestion" style={{ background: '#f6f2f3' }}>
+            <div className="suggestion" style={{ background: 'var(--ivory)' }}>
               <Info size={16} />
               Confirm the birthday and century before saving. The NIC will be discarded.
             </div>

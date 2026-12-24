@@ -1,10 +1,3 @@
-.shell {
-  background: #faf7f7;
-  color: #28202a;
-}
-.shell > aside {
-  background: #341c2c;
-}
 .shell main {
   gap: 26px;
   padding: 36px 38px;
@@ -26,15 +19,9 @@
   position: relative;
 }
 .shell .panel {
-  border-color: #e9e0e3;
+  border-color: var(--border);
   border-radius: 16px;
   padding: 24px;
-}
-.shell button.primary {
-  background: #792648;
-}
-.shell button.primary:enabled:hover {
-  background: #641f3d;
 }
 .shell h1 {
   letter-spacing: -1.05px;
@@ -69,7 +56,7 @@
     left: 10px;
     right: 10px;
     height: 1px;
-    background: #553849;
+    background: #4c3b40;
   }
 }
 .records,
@@ -97,7 +84,7 @@
 }
 .page-pair .panel small,
 .records small {
-  color: #756a74;
+  color: var(--muted);
 }
 .page-pair .panel form.stretch {
   flex: 1;
@@ -124,8 +111,8 @@
   padding: 0 16px;
 }
 .record-head {
-  background: #f5f1f2;
-  color: #736973;
+  background: var(--ivory);
+  color: var(--muted);
   border-radius: 9px;
   min-height: 44px;
   font-weight: 500;
@@ -137,7 +124,7 @@
   width: 100%;
   font-weight: 500;
   border: 0;
-  border-bottom: 1px solid #eee7ea;
+  border-bottom: 1px solid var(--border);
   border-radius: 0;
   padding-block: 12px;
 }
@@ -195,8 +182,8 @@
   flex: none;
 }
 .hue0 {
-  background: #fbe9ef;
-  color: #872749;
+  background: var(--highlight);
+  color: var(--accent);
 }
 .hue1 {
   background: #edf0fa;
@@ -245,7 +232,7 @@
 .find svg {
   position: absolute;
   left: 16px;
-  color: #766a74;
+  color: var(--muted);
 }
 .find input {
   padding-left: 46px;
@@ -257,7 +244,7 @@
   background: white;
   padding: 10px 16px;
   border-radius: 11px;
-  border: 1px solid #dfd6da;
+  border: 1px solid var(--outline);
   min-height: 46px;
   cursor: pointer;
   gap: 10px;
@@ -271,23 +258,23 @@
   height: 100%;
 }
 .date-field:focus-within {
-  outline: 2px solid #aa6282;
+  outline: 2px solid var(--accent);
 }
 .no-records {
   padding: 36px 12px;
   text-align: center;
-  color: #726773;
+  color: var(--muted);
 }
 .stat {
   padding: 16px 0;
-  color: #716572;
+  color: var(--muted);
 }
 .stat strong,
 .stat b {
-  color: #271f28;
+  color: var(--plum);
 }
 .stat.total {
-  border-top: 1px solid #e8e1e4;
+  border-top: 1px solid var(--border);
   margin-top: 12px;
   padding-top: 24px;
   font-size: 18px;
@@ -304,12 +291,12 @@
   font-weight: 500;
 }
 .service-detail {
-  border-bottom: 1px solid #efe8eb;
+  border-bottom: 1px solid var(--border);
   padding: 16px 0;
 }
 .service-detail > svg {
-  color: #942351;
-  background: #fbe8ef;
+  color: var(--accent);
+  background: var(--highlight);
   border-radius: 10px;
   padding: 10px;
   box-sizing: content-box;
@@ -322,9 +309,9 @@
   margin-bottom: 10px;
 }
 .slot-option[aria-pressed='true'] {
-  color: #8a264f;
-  border-color: #bd497a;
-  background: #fff6f8;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--highlight);
 }
 .suggestion {
   padding: 12px;
@@ -442,7 +429,7 @@
 }
 .shell .panel.transactions {
   padding: 24px;
-  border: 1px solid #e9e0e3;
+  border: 1px solid var(--border);
 }
 .shell .schedule .bottom .primary {
   width: 100%;
@@ -470,7 +457,7 @@
   .directory .record > span:nth-child(n + 3):before {
     display: block;
     font-weight: 400;
-    color: #756a74;
+    color: var(--muted);
     font-size: 12px;
   }
   .directory .record > span:nth-child(3):before {

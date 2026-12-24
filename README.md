@@ -1,10 +1,10 @@
-<img src="apps/staff/assets/flash-salon.png" alt="Flash Salon Studio logo" width="88" />
+<img src="apps/staff/assets/icon.png" alt="BeautyOS logo" width="88" />
 
-# Flash Salon Studio
+# BeautyOS
 
 [![CI on main](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/Shana2002/flash-salon-app/actions/workflows/ci.yaml)
 
-Flash Salon Studio manages appointments, checkout, stock and daily cash reconciliation for a salon in Kochchikade, Sri Lanka. The Android staff app and web admin portal share a Supabase backend. Both use LKR and the Asia/Colombo business day.
+BeautyOS manages appointments, checkout, stock and daily cash reconciliation for a salon in Kochchikade, Sri Lanka. The Android staff app and web admin portal share a Supabase backend. Both use LKR and the Asia/Colombo business day.
 
 **[Download the latest Android APK](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk)** · [Release notes](https://github.com/Shana2002/flash-salon-app/releases/latest) · [SHA-256 checksum](https://github.com/Shana2002/flash-salon-app/releases/latest/download/app.apk.sha256)
 
@@ -26,7 +26,7 @@ Flash Salon Studio manages appointments, checkout, stock and daily cash reconcil
 2. Open the APK on an Android 7.0 or newer device. Choose **Install** on a new device or **Update** over the previous development build.
 3. Sign in with an invited staff account. The APK runs without Expo Go or a local development server. To use your own local database, [run from source](#run-locally).
 
-**Updating without losing saved work.** Install [1.1.3](release-notes/1.1.3.md) or later once using the link above. Future releases appear in the app. Save open forms and sync if possible, then tap **Update**. Allow installation from Flash Salon Studio if prompted and confirm **Update** in Android. Tap **Later** to postpone. You can check again on the sign-in screen or under **Account**.
+**Updating without losing saved work.** Install [1.1.3](release-notes/1.1.3.md) or later once using the link above. Future releases appear in the app. Save open forms and sync if possible, then tap **Update**. Allow installation from BeautyOS if prompted and confirm **Update** in Android. Tap **Later** to postpone. You can check again on the sign-in screen or under **Account**.
 
 **Do not uninstall or clear storage.** If Android rejects the update, keep the existing installation and contact the developer. The installer must recognize the same package and signing certificate to preserve local records.
 
@@ -106,7 +106,7 @@ Staff screens show a list and a detail pane at widths of 760 dp or more. On phon
 An open drawer blocks additional openings, including the next day. Use the [closing workflow](#deposits-and-drawer-closing) to close it.
 
 1. As an admin, choose **Catalog → Import → Use two sample items → Import new codes**. New codes start inactive. Repeating an import skips existing codes and preserves prices, activation and stock.
-2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **FLASH Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
+2. Open **Services → Wash & blow-dry**. Review the LKR 1,800 price and sample duration of 30 minutes. Check **Active at checkout** and save. Under **Products**, open **Hair Oil** and review the LKR 1,800 price. Enter an opening count of 2 for this test, activate and save.
 3. Open the counted product again and choose **Manage stock & history** to receive units or record a signed adjustment with a reason. Clear **Active at checkout** to retire an item and keep its history.
 4. As staff on Android, choose **New bill** and add one of each sample item. Check for **LKR 3,600** in the tablet bill or tap **View bill** on a phone. Edit the provider and product quantity, then clear the draft. The stock count must stay the same. The draft survives a restart and is visible only to the original account.
 5. In **Cash**, enter the counted opening float. A difference from the last accepted close requires a note. Open from two devices and confirm both show one session. Refresh **Cash & bank** in the admin portal to verify the amount. Opening a drawer records the starting balance and creates no sale.
@@ -181,7 +181,7 @@ In **Catalog → Import**, paste a JSON array or select a JSON file with up to 5
 ```json
 [
   {"kind":"service","code":"SVC-WASH","name":"Wash & blow-dry","category":"Cuts & styling","price_cents":180000,"duration_min":30},
-  {"kind":"product","code":"PRD-OIL","name":"FLASH Hair Oil","category":"Hair care","price_cents":180000,"low_stock":3}
+  {"kind":"product","code":"PRD-OIL","name":"Hair Oil","category":"Hair care","price_cents":180000,"low_stock":3}
 ]
 ```
 

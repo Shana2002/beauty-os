@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { checkProduction } from '../scripts/check-production.mjs'
+import { appName } from '../packages/shared/src/display.ts'
+
+test('the admin portal identifies BeautyOS and ships the matching browser icon sizes', () => {
+  const html = readFileSync('apps/admin/index.html', 'utf8')
+  assert.ok(html.includes(`<title>${appName} · Admin</title>`))
+  const icons = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)]
+  const widths = icons.map(([, href]) => {
+    const png = readFileSync('apps/admin/public' + href)
+    assert.equal(png.readUInt32BE(16), png.readUInt32BE(20))
+    return png.readUInt32BE(16)
+  })
+  assert.deepEqual(
+    widths.sort((a, b) => a - b),
+    [16, 32, 180],
+  )
+})
 
 test('Vercel builds require production settings and reject shared development', () => {
   const settings = {

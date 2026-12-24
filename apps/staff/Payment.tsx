@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { colors } from './theme'
 import { Panes, Heading, Next, Metric, Select, Status, Total, u, useTablet } from './Layout'
 import { Check, Banknote, Landmark } from 'lucide-react-native'
 import { salonDay, dateLabel, type Catalog } from '@flash/shared'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
+  appName,
   localTime,
   paymentStatus,
   transferInput,
@@ -160,7 +162,7 @@ function usePaymentFields(total: number, locked: boolean, enabled = true) {
               ]}
               onPress={() => choose(value)}
             >
-              <Icon size={18} color={bank === value ? '#81274c' : '#726773'} />
+              <Icon size={18} color={bank === value ? colors.accent : colors.muted} />
               <Text style={[bank === value ? s.accent : s.meta, { flexShrink: 1 }]}>
                 {value ? 'Bank transfer' : 'Cash'}
               </Text>
@@ -308,7 +310,7 @@ function BillDetails({ sale }: { sale: Receipt }) {
       <Text style={sale.status === 'paid' ? s.good : s.warning}>
         {paymentStatus(sale)} · {sale.status === 'paid' ? 'Receipt' : 'Bill'} #FS-{sale.number}
       </Text>
-      <Text style={s.title}>Flash Salon Studio</Text>
+      <Text style={s.title}>{appName}</Text>
       <Text style={s.meta}>
         {new Date(sale.posted_at).toLocaleString('en-GB', { timeZone: businessTimeZone })} ·{' '}
         {sale.cashier}
@@ -569,7 +571,7 @@ export function Payment({
             <Check size={34} color="#116b4e" />
           </View>
           <Text style={s.title}>Payment received</Text>
-          <Text style={[s.title, { color: '#81274c', fontSize: 31 }]}>
+          <Text style={[s.title, { color: colors.accent, fontSize: 31 }]}>
             {formatLkr(sale.total_cents)}
           </Text>
           <Text style={s.meta}>Cash · Receipt #FS-{sale.number}</Text>

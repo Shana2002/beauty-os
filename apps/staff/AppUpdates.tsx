@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { colors } from './theme'
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { isRunningInExpoGo } from 'expo'
 import { File, Paths } from 'expo-file-system'
@@ -7,7 +8,7 @@ import { Action, s } from './Controls'
 import { apkUrl, checkUpdate, installUpdate, type Update } from './update'
 
 declare const process: { env: Record<string, string | undefined> }
-const { version, android } = require('./app.json').expo
+const { name, version, android } = require('./app.json').expo
 const installed = { version, versionCode: android.versionCode }
 const enabled = !isRunningInExpoGo() && process.env.EXPO_PUBLIC_ENVIRONMENT === 'development'
 const hour = 60 * 60 * 1000
@@ -81,7 +82,7 @@ export function useAppUpdates(disconnected: boolean) {
     setProgress(0)
     setError('')
     try {
-      const apk = new File(Paths.cache, 'flash-salon-update.apk')
+      const apk = new File(Paths.cache, 'beautyos-update.apk')
       if (!ready || !apk.exists || apk.size !== target.bytes) {
         await File.downloadFileAsync(apkUrl(target), apk, {
           idempotent: true,
@@ -111,7 +112,7 @@ export function useAppUpdates(disconnected: boolean) {
   const notice = update && dismissed !== update.versionCode && (
     <View style={styles.notice}>
       <View style={styles.row}>
-        <Download size={19} color="#7c2549" />
+        <Download size={19} color={colors.plum} />
         <Text style={[s.name, s.grow]} accessibilityLiveRegion="polite">
           {busy
             ? progress === 100
@@ -145,7 +146,7 @@ export function useAppUpdates(disconnected: boolean) {
             (disconnected && !ready
               ? 'Reconnect to download the update.'
               : ready
-                ? 'Allow installation from Flash Salon Studio if prompted, then choose Update in Android.'
+                ? `Allow installation from ${name} if prompted, then choose Update in Android.`
                 : `${Math.ceil(update.bytes / 1048576)} MB · Save your work first. Choose Update in Android. No need to uninstall.`)}
         </Text>
       )}
@@ -155,7 +156,9 @@ export function useAppUpdates(disconnected: boolean) {
     banner: notice,
     settings: (
       <View style={styles.settings}>
-        <Text style={s.meta}>Flash Salon Studio {version}</Text>
+        <Text style={s.meta}>
+          {name} {version}
+        </Text>
         {notice ||
           (update ? (
             <Action
@@ -184,13 +187,13 @@ export function useAppUpdates(disconnected: boolean) {
 const styles = StyleSheet.create({
   notice: {
     alignSelf: 'stretch',
-    backgroundColor: '#f9e9f0',
+    backgroundColor: colors.highlight,
     paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 5,
   },
-  track: { height: 4, borderRadius: 2, backgroundColor: '#ead1dd' },
-  fill: { height: 4, borderRadius: 2, backgroundColor: '#7c2549' },
+  track: { height: 4, borderRadius: 2, backgroundColor: colors.rose },
+  fill: { height: 4, borderRadius: 2, backgroundColor: colors.plum },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   later: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 },
   settings: { alignItems: 'center', marginTop: 18, gap: 6, width: '100%', maxWidth: 520 },

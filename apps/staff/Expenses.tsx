@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { colors } from './theme'
 import { expenseTotals, dateLabel, localTime, timeLabel, salonDay } from '@flash/shared'
 import { Heading, Metric, Next, Select, Total, Panes, u, useTablet } from './Layout'
 import { Camera, Paperclip, ShoppingBag, ChevronRight, Landmark } from 'lucide-react-native'
@@ -211,7 +212,11 @@ export function Expenses({
         )}
         <View style={[u.inline, { gap: 8, flexWrap: 'wrap' }]}>
           {[
-            { label: file?.preview ? 'Retake photo' : 'Take photo', Icon: Camera, camera: true },
+            {
+              label: file?.preview ? 'Retake photo' : 'Take photo',
+              Icon: Camera,
+              camera: true,
+            },
             { label: 'Choose file', Icon: Paperclip, camera: false },
           ].map(({ label, Icon, camera }) => (
             <Pressable
@@ -227,7 +232,7 @@ export function Expenses({
                 (frozen || pressed) && s.dim,
               ]}
             >
-              <Icon size={18} color="#82234b" />
+              <Icon size={18} color={colors.accent} />
               <Text style={s.accent}>{label}</Text>
             </Pressable>
           ))}
@@ -303,7 +308,7 @@ export function Expenses({
                     {r.posted_at ? ' · ' + timeLabel(localTime(r.posted_at)) : ''}
                   </Text>
                 </View>
-                <ChevronRight color="#70616b" size={16} />
+                <ChevronRight color={colors.muted} size={16} />
               </View>
               <Metric
                 label={r.reversal_reason ? 'Reversed' : r.note || r.paid_on}

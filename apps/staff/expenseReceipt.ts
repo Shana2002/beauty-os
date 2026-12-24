@@ -7,6 +7,7 @@ import {
   type ImageRef,
 } from 'expo-image-manipulator'
 import { launchCameraAsync, requestCameraPermissionsAsync } from 'expo-image-picker'
+import { appName } from '@flash/shared'
 
 export type ExpenseReceipt = {
   bytes: ArrayBuffer
@@ -57,7 +58,7 @@ export async function takeReceiptPhoto(): Promise<ExpenseReceipt | undefined> {
     throw new ReceiptError(
       permission.canAskAgain
         ? 'Allow camera access to take a photo, or choose a file.'
-        : 'Allow camera access in Android Settings → Apps → Flash Salon Studio → Permissions, or choose a file.',
+        : `Allow camera access in Android Settings → Apps → ${appName} → Permissions, or choose a file.`,
     )
   }
   const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
@@ -69,7 +70,11 @@ export async function takeReceiptPhoto(): Promise<ExpenseReceipt | undefined> {
     // Bound memory while decoding large camera images and keep the whole bill in frame.
     context = ImageManipulator.manipulate(original.uri, { maxWidth: 2048, maxHeight: 2048 })
     image = await context.renderAsync()
-    const photo = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85, base64: true })
+    const photo = await image.saveAsync({
+      format: SaveFormat.JPEG,
+      compress: 0.85,
+      base64: true,
+    })
     const receipt = await readReceipt(photo.uri, 'Bill photo.jpg', 'image/jpeg')
     if (photo.base64) receipt.preview = 'data:image/jpeg;base64,' + photo.base64
     return receipt

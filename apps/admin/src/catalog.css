@@ -19,7 +19,7 @@
   flex-wrap: wrap;
 }
 .segments {
-  background: #f5f1f3;
+  background: var(--ivory);
   padding: 5px;
   gap: 2px;
   border-radius: 12px;
@@ -28,13 +28,13 @@
   background: none;
   border: 0;
   font-size: 14px;
-  color: #716470;
+  color: var(--muted);
   padding: 9px 16px;
 }
 .segments [aria-pressed='true'] {
   background: #fff;
-  color: #7c2549;
-  box-shadow: 0 1px 3px #40112e10;
+  color: var(--accent);
+  box-shadow: 0 1px 3px #21192310;
 }
 .catalog-bar {
   margin-bottom: 22px;
@@ -58,11 +58,11 @@ button.catalog-grid {
   text-align: left;
   border: 0;
   border-radius: 0;
-  border-bottom: 1px solid #eee7ea;
+  border-bottom: 1px solid var(--border);
 }
 .item-icon {
-  color: #912b56;
-  background: #fae8f1;
+  color: var(--accent);
+  background: var(--highlight);
   flex: none;
   width: 40px;
   height: 40px;
@@ -87,7 +87,7 @@ button.catalog-grid {
 .catalog-grid small,
 .item-preview small,
 .movement small {
-  color: #726470;
+  color: var(--muted);
   font-weight: 400;
 }
 .catalog-grid .low {
@@ -99,8 +99,8 @@ button.catalog-grid {
   display: inline-block;
   border-radius: 18px;
   font-size: 12px;
-  color: #635766;
-  background: #f6f0f2;
+  color: var(--muted);
+  background: var(--ivory);
 }
 .state.live,
 .catalog-notice {
@@ -118,7 +118,7 @@ button.catalog-grid {
   text-align: center;
 }
 .item-preview {
-  border: 1px solid #ebe2e7;
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 15px;
   margin-bottom: 8px;
@@ -129,13 +129,13 @@ button.catalog-grid {
 }
 .stock-panel {
   margin-top: 26px;
-  border-top: 1px solid #eee7ea;
+  border-top: 1px solid var(--border);
 }
 .stock-panel h2 {
   margin: 24px 0 15px;
 }
 .movement {
-  border-bottom: 1px solid #eee7ea;
+  border-bottom: 1px solid var(--border);
   padding: 12px 0;
   margin-bottom: 8px;
   flex-wrap: wrap;
@@ -154,7 +154,7 @@ button.catalog-grid {
 .import-form textarea {
   resize: vertical;
   border-radius: 10px;
-  border: 1px solid #dcd1d6;
+  border: 1px solid var(--outline);
   padding: 14px;
   max-width: 100%;
   font-size: 14px;

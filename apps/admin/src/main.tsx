@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Zap } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import {
+  appName,
   connect,
   endSession,
   idleMs,
@@ -14,17 +15,12 @@ import { Workspace } from './Workspace'
 import { checkPasswordLink, passwordLink } from './passwordLink'
 import './style.css'
 
-export function Brand() {
+export function Brand({ welcome = false }: { welcome?: boolean }) {
   return (
-    <div className="brand">
-      <span>
-        <Zap size={24} />
-      </span>
-      <div>
-        <strong>FLASH</strong>
-        <small>Salon Studio</small>
-      </div>
-    </div>
+    <picture className="brand">
+      {welcome && <source media="(min-width: 821px)" srcSet="/beautyos-primary.svg" />}
+      <img src="/beautyos-dark.svg" alt={appName} />
+    </picture>
   )
 }
 
@@ -49,7 +45,7 @@ async function challenge(client: Client): Promise<Challenge> {
     if (factor.factor_type === 'totp' && factor.status === 'unverified')
       await mfa.unenroll({ factorId: factor.id })
   }
-  const enrollment = await mfa.enroll({ factorType: 'totp', issuer: 'Flash Salon Studio' })
+  const enrollment = await mfa.enroll({ factorType: 'totp', issuer: appName })
   if (enrollment.error) throw enrollment.error
   return {
     id: enrollment.data.id,
@@ -184,10 +180,7 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
   return (
     <main className="login">
       <aside>
-        <Brand />
-        <div className="mark" aria-hidden>
-          <Zap strokeWidth={0.6} />
-        </div>
+        <Brand welcome />
         <p>Kochchikade · Sri Lanka</p>
       </aside>
       <section>

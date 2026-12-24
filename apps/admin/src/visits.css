@@ -8,7 +8,7 @@
 }
 .visits small,
 .visits .subhead {
-  color: #70616a;
+  color: var(--muted);
 }
 .visits .segments {
   flex-wrap: wrap;
@@ -28,7 +28,7 @@
 .directory-row {
   border: none;
   border-radius: 0;
-  border-bottom: 1px solid #eee5ea;
+  border-bottom: 1px solid var(--border);
   justify-content: space-between;
   padding: 18px 10px;
   text-align: left;
@@ -36,7 +36,7 @@
 }
 .directory-row[aria-pressed='true'],
 .service-choice {
-  background: #fcf2f6;
+  background: var(--highlight);
 }
 .directory-row span + span {
   text-align: right;
@@ -47,13 +47,13 @@
 }
 .visit-row {
   padding: 18px 0;
-  border-top: 1px solid #ede5e9;
+  border-top: 1px solid var(--border);
 }
 .visit-row h3 {
   margin: 7px 0;
 }
 .visit-row strong {
-  color: #81274c;
+  color: var(--accent);
 }
 .visit-row .catalog-actions {
   margin-top: 12px;

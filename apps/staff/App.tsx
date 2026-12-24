@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native'
 import {
+  appName,
   connect,
   endSession,
   initials,
@@ -36,14 +37,19 @@ import { Calendar } from './Calendar'
 import { Customers } from './Customers'
 import { Expenses } from './Expenses'
 import { useNetworkState } from 'expo-network'
+import { useFonts } from 'expo-font'
+import * as SplashScreen from 'expo-splash-screen'
+import { colors, fonts } from './theme'
 import { ConnectionError } from '@flash/shared'
 import { Workspace, openWork, remember, restore, forget, SyncBanner, SyncStatus } from './Work'
 import { expired as isExpired, type Draft } from './offline'
 import { useAppUpdates } from './AppUpdates'
 
 declare const process: { env: Record<string, string | undefined> }
+void SplashScreen.preventAutoHideAsync()
+
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
-const logo = require('./assets/flash-salon.png')
+const logo = require('./assets/icon.png')
 const noopSubscribe = () => () => {}
 const zero = () => 0
 
@@ -68,6 +74,11 @@ function createStaffClient() {
 }
 export default function App() {
   const [attempt, reset] = useState({ id: 0, note: '' })
+  const [loaded, fontError] = useFonts(fonts)
+  useEffect(() => {
+    if (loaded || fontError) SplashScreen.hide()
+  }, [loaded, fontError])
+  if (!loaded && !fontError) return null
   return (
     <Session
       key={attempt.id}
@@ -257,7 +268,9 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       {wide && (
         <View style={s.railBrand}>
           <Image source={logo} style={s.railIcon} accessible={false} />
-          <Text style={s.logo}>FLASH</Text>
+          <Text style={s.logo} numberOfLines={1} adjustsFontSizeToFit>
+            {appName}
+          </Text>
         </View>
       )}
       {menu.map((label, i) => {
@@ -277,7 +290,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                 active && s.focus,
               ]}
             >
-              <Icon size={21} color={active ? '#381c2e' : wide ? '#f7dce9' : '#70616b'} />
+              <Icon size={21} color={active ? colors.plum : wide ? colors.ivory : colors.muted} />
             </View>
             <Text style={[s.link, wide && s.light, active && !wide && s.chosen]}>{label}</Text>
           </Pressable>
@@ -312,8 +325,8 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
             <View style={s.brandRow}>
               <Image source={logo} style={s.signInIcon} accessible={false} />
               <View style={s.full}>
-                <Text style={s.brand}>FLASH</Text>
-                <Text style={s.muted}>Salon Studio · Kochchikade</Text>
+                <Text style={s.brand}>{appName}</Text>
+                <Text style={s.muted}>Kochchikade · Sri Lanka</Text>
               </View>
             </View>
             <Text style={s.h1}>Staff sign in</Text>
@@ -465,7 +478,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
 const s = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#faf7f7',
+    backgroundColor: colors.ivory,
     paddingTop: StatusBar.currentHeight ?? 28,
     paddingBottom: 32,
   },
@@ -479,29 +492,58 @@ const s = StyleSheet.create({
     backgroundColor: 'white',
     padding: 24,
     borderRadius: 20,
-    borderColor: '#eee3e8',
+    borderColor: colors.border,
     borderWidth: 1,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   signInIcon: { width: 60, height: 60, borderRadius: 16 },
-  brand: { color: '#521a38', fontWeight: '800', letterSpacing: 3, fontSize: 23, marginBottom: 4 },
-  credit: { color: '#71636e', textAlign: 'center', fontSize: 13, lineHeight: 20, marginTop: 20 },
-  developer: { color: '#7c2549', fontWeight: '600' },
-  muted: { color: '#71636e', fontSize: 14 },
-  h1: { color: '#291c29', fontSize: 30, fontWeight: '700', marginTop: 18, marginBottom: 12 },
-  label: { fontSize: 15, fontWeight: '600', color: '#342331', marginTop: 16, marginBottom: 8 },
+  brand: {
+    fontFamily: 'Manrope',
+    color: colors.plum,
+    fontWeight: '500',
+    letterSpacing: -0.8,
+    fontSize: 25,
+    marginBottom: 2,
+  },
+  credit: {
+    fontFamily: 'Inter',
+    color: colors.muted,
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 20,
+  },
+  developer: { fontFamily: 'Inter', color: colors.accent, fontWeight: '600' },
+  muted: { fontFamily: 'Inter', color: colors.muted, fontSize: 14 },
+  h1: {
+    fontFamily: 'Manrope',
+    color: colors.plum,
+    fontSize: 30,
+    fontWeight: '700',
+    marginTop: 18,
+    marginBottom: 12,
+  },
+  label: {
+    fontFamily: 'Inter',
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.plum,
+    marginTop: 16,
+    marginBottom: 8,
+  },
   field: {
+    fontFamily: 'Inter',
     fontSize: 16,
-    color: '#281d27',
+    color: colors.plum,
     borderWidth: 1,
-    borderColor: '#dacfd5',
+    borderColor: colors.outline,
     borderRadius: 12,
     paddingHorizontal: 16,
     minHeight: 52,
   },
-  feedback: { marginTop: 12, color: '#902749' },
+  feedback: { fontFamily: 'Inter', marginTop: 12, color: '#902749' },
   primary: {
-    backgroundColor: '#7c2549',
+    backgroundColor: colors.plum,
     minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
@@ -509,7 +551,7 @@ const s = StyleSheet.create({
     marginTop: 24,
   },
   dim: { opacity: 0.55 },
-  white: { color: 'white', fontSize: 16, fontWeight: '700' },
+  white: { fontFamily: 'Inter', color: 'white', fontSize: 16, fontWeight: '600' },
   body: { padding: 24 },
   identity: {
     flexDirection: 'row',
@@ -517,13 +559,14 @@ const s = StyleSheet.create({
     gap: 14,
     paddingBottom: 18,
     borderBottomWidth: 1,
-    borderColor: '#ede4e9',
+    borderColor: colors.border,
   },
-  name: { fontSize: 18, color: '#301f2f', fontWeight: '600' },
+  name: { fontFamily: 'Inter', fontSize: 18, color: colors.plum, fontWeight: '600' },
   initials: {
-    fontWeight: 'bold',
-    backgroundColor: '#f9e6ee',
-    color: '#7c2549',
+    fontFamily: 'Inter',
+    fontWeight: '600',
+    backgroundColor: colors.highlight,
+    color: colors.plum,
     borderRadius: 26,
     padding: 14,
     fontSize: 18,
@@ -533,19 +576,19 @@ const s = StyleSheet.create({
     maxWidth: 520,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#eee4ea',
+    borderColor: colors.border,
     padding: 20,
     marginTop: 12,
   },
   tabs: { backgroundColor: 'white', flexDirection: 'row', paddingVertical: 8 },
-  rail: { width: 100, backgroundColor: '#351a2e', padding: 10, gap: 8 },
-  railBrand: { alignItems: 'center', gap: 5, marginVertical: 8 },
-  railIcon: { width: 42, height: 42, borderRadius: 12 },
+  rail: { width: 100, backgroundColor: colors.plum, padding: 10, gap: 8 },
+  railBrand: { alignItems: 'center', marginVertical: 8 },
+  railIcon: { width: 54, height: 54 },
   logo: {
-    color: '#fff',
-    fontWeight: '800',
+    color: colors.ivory,
+    fontFamily: 'Manrope',
+    fontWeight: '500',
     textAlign: 'center',
-    letterSpacing: 1,
   },
   tab: {
     flexGrow: 1,
@@ -556,8 +599,8 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 10,
   },
-  focus: { backgroundColor: '#f7dce9' },
-  link: { fontSize: 11, color: '#6e606c' },
-  light: { color: '#e9d7df' },
-  chosen: { color: '#792447', fontWeight: '700' },
+  focus: { backgroundColor: colors.gold },
+  link: { fontFamily: 'Inter', fontSize: 11, color: colors.muted },
+  light: { color: colors.ivory },
+  chosen: { color: colors.plum, fontWeight: '600' },
 })

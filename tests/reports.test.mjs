@@ -137,6 +137,7 @@ test('CSV uses the selected tables and quotes spreadsheet input', () => {
   for (const topic of topics) {
     for (const monthly of [false, true]) {
       const csv = reportCsv(data, topic, monthly)
+      assert.ok(csv.startsWith(`\ufeff"BeautyOS","${topic}",`))
       assert.ok(csv.includes(monthly ? '"Monthly"' : '"Daily"'))
       for (const table of reportTables(data, topic, monthly))
         assert.ok(csv.includes('"' + table.title + '"'))
@@ -160,7 +161,12 @@ test('Booking retries only a rolled back deadlock using the identical request', 
     },
   }
   await assert.rejects(
-    bookVisit(client, 'one', { day: salonDay(), start: '10:00', customer_id: 'a', lines: [{}] }),
+    bookVisit(client, 'one', {
+      day: salonDay(),
+      start: '10:00',
+      customer_id: 'a',
+      lines: [{}],
+    }),
     { code: '23P01' },
   )
   assert.equal(calls.length, 2)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { colors } from './theme'
 import { Avatar, Heading, Panes, Select, Status, Metric, Next, u, useTablet } from './Layout'
 import { ChevronLeft, ChevronRight, Scissors } from 'lucide-react-native'
 import { bookingOptions, statusOf, dateLabel, timeLabel, formatLkr } from '@flash/shared'
@@ -177,7 +178,7 @@ export function Calendar({
         disabled={busy}
         onPress={() => navigate(shiftDay(day, -1))}
       >
-        <ChevronLeft size={19} color="#544650" />
+        <ChevronLeft size={19} color={colors.muted} />
       </Pressable>
       <Pressable
         style={s.grow}
@@ -192,13 +193,16 @@ export function Calendar({
         disabled={busy}
         onPress={() => navigate(shiftDay(day, 1))}
       >
-        <ChevronRight size={19} color="#544650" />
+        <ChevronRight size={19} color={colors.muted} />
       </Pressable>
     </View>
   )
   function lineChange(index: number, fields: Partial<Booking['lines'][number]>) {
     if (form)
-      update({ ...form, lines: form.lines.map((l, i) => (i === index ? { ...l, ...fields } : l)) })
+      update({
+        ...form,
+        lines: form.lines.map((l, i) => (i === index ? { ...l, ...fields } : l)),
+      })
   }
   const detail = form ? (
     <View style={{ flexGrow: 1, gap: 14 }} pointerEvents={busy ? 'none' : 'auto'}>
@@ -325,7 +329,7 @@ export function Calendar({
       {row.lines.map((l, i) => (
         <View key={i} style={[s.line, u.inline]}>
           <View style={s.symbol}>
-            <Scissors size={20} color="#86294c" />
+            <Scissors size={20} color={colors.accent} />
           </View>
           <View style={s.grow}>
             <Text style={s.name}>{l.name}</Text>
@@ -418,7 +422,7 @@ export function Calendar({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            style={[s.button, { backgroundColor: '#fbe9ef', minHeight: 44 }]}
+            style={[s.button, { backgroundColor: colors.highlight, minHeight: 44 }]}
             disabled={disabled}
             onPress={() => start()}
           >
@@ -507,7 +511,7 @@ export function Calendar({
             <View>
               <Status label={status(v)} />
             </View>
-            {roomy && <ChevronRight size={16} color="#766974" />}
+            {roomy && <ChevronRight size={16} color={colors.muted} />}
           </Pressable>
         ))}
       </View>

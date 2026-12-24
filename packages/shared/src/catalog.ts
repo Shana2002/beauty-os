@@ -56,7 +56,7 @@ export const sampleCatalog = importRows.parse([
   {
     code: 'PRD-OIL',
     kind: 'product',
-    name: 'FLASH Hair Oil',
+    name: 'Hair Oil',
     category: 'Hair care',
     low_stock: 3,
     price_cents: 180000,

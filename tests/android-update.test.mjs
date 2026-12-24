@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { releaseManifest } from '../scripts/android-release.mjs'
+import { appName } from '../packages/shared/src/display.ts'
 import {
   apkUrl,
   checkUpdate,
@@ -19,6 +20,21 @@ const signer =
 const apk = Buffer.from('test APK')
 const update = releaseManifest(expo, badging, signer, apk)
 const old = { version: '1.1.2', versionCode: 6 }
+
+test('BeautyOS ships its launcher layers and splash artwork with the existing app identity', () => {
+  assert.equal(appName, 'BeautyOS')
+  assert.equal(expo.name, appName)
+  assert.equal(expo.android.package, 'lk.flashsalon.staff')
+  const { foregroundImage, backgroundImage, monochromeImage } = expo.android.adaptiveIcon
+  const [, splash] = expo.plugins.find(([plugin]) => plugin === 'expo-splash-screen')
+  assert.equal(splash.backgroundColor, '#211923')
+  for (const path of [expo.icon, foregroundImage, backgroundImage, monochromeImage, splash.image]) {
+    const png = readFileSync(`apps/staff/${path}`)
+    assert.equal(png.toString('ascii', 1, 4), 'PNG')
+    assert.equal(png.readUInt32BE(16), 1024)
+    assert.equal(png.readUInt32BE(20), 1024)
+  }
+})
 
 test('release manifest matches the signed Android package and the direct GitHub asset', () => {
   assert.equal(update.bytes, apk.length)

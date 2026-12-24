@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { colors } from './theme'
 import { Avatar, Heading, Next, Panes, u, Metric, useTablet } from './Layout'
 import { ChevronRight, Wind, Search } from 'lucide-react-native'
 import { maskMobile, dateLabel, formatLkr, statusOf } from '@flash/shared'
@@ -45,9 +46,9 @@ export function CustomerSearch({
   return (
     <>
       <View style={[s.input, u.inline]}>
-        <Search color="#776973" size={20} />
+        <Search color={colors.muted} size={20} />
         <TextInput
-          style={[s.grow, { fontSize: 16, color: '#30222e' }]}
+          style={[s.grow, { fontFamily: 'Inter', fontSize: 16, color: colors.plum }]}
           accessibilityLabel="Search customers"
           placeholder="Find by name or mobile number"
           value={query}
@@ -78,7 +79,7 @@ export function CustomerSearch({
                   {statuses.has(c.id) ? ' · ' + syncLabel[statuses.get(c.id)!] : ''}
                 </Text>
               </View>
-              <ChevronRight size={17} color="#776973" />
+              <ChevronRight size={17} color={colors.muted} />
             </Pressable>
           ))}
         </View>
@@ -154,7 +155,7 @@ export function Customers({ client, offline, onBill, onBook }: Props) {
         history.map((v) => (
           <View style={u.row} key={v.id}>
             <View style={s.symbol}>
-              <Wind color="#85274c" size={19} />
+              <Wind color={colors.accent} size={19} />
             </View>
             <View style={s.grow}>
               <Text style={s.name}>{v.lines.map((l) => l.name).join(', ')}</Text>
@@ -327,7 +328,7 @@ function Profile({
             secureTextEntry
           />
           {suggestBirthday(nic) ? (
-            <View style={[s.customer, { padding: 16, gap: 12, backgroundColor: '#fff4f7' }]}>
+            <View style={[s.customer, { padding: 16, gap: 12, backgroundColor: colors.highlight }]}>
               <Text style={s.accent}>Suggested birthday</Text>
               <Text style={s.title}>{dateLabel(suggestBirthday(nic)!, 'long')}</Text>
               <Text style={s.meta}>

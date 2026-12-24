@@ -1,6 +1,8 @@
 import type { Booking, CatalogItem, Expense, Schedule, Visit } from './index.ts'
 import { localTime } from './visits.ts'
 
+export const appName = 'BeautyOS'
+
 export function maskMobile(value: string) {
   const digits = value.replace(/\D/g, '').replace(/^94/, '0')
   return digits.length === 10 ? digits.slice(0, 3) + ' ••• ' + digits.slice(-4) : '—'
@@ -21,7 +23,8 @@ export function dateLabel(
   return date.toLocaleDateString('en-GB', options).replace(/^(\w+) (\d)/, '$1, $2')
 }
 export function statusOf(row: Visit) {
-  if (row.outstanding) return row.outstanding === 'pending' ? 'Awaiting verification' : 'Transfer rejected'
+  if (row.outstanding)
+    return row.outstanding === 'pending' ? 'Awaiting verification' : 'Transfer rejected'
   if (row.receipt) return 'Paid'
   if (row.bill_id) return 'Open bill'
   return {
@@ -63,7 +66,11 @@ export function bookingOptions(day: Schedule, services: CatalogItem[], booking: 
     for (const p of day.roster.filter((p) =>
       b.employee_id ? p.id === b.employee_id : p.name === b.employee,
     )) {
-      occupied.push({ id: p.id, from: minute(localTime(b.start)), to: minute(localTime(b.end)) })
+      occupied.push({
+        id: p.id,
+        from: minute(localTime(b.start)),
+        to: minute(localTime(b.end)),
+      })
     }
   }
   let duration = 0

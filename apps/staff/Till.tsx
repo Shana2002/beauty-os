@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { colors } from './theme'
 import {
   Alert,
   Keyboard,
@@ -428,11 +429,11 @@ export function NewBill({
               </View>
               {!wide && <Text style={s.money}>{formatLkr(item.price_cents).slice(4)}</Text>}
               {selected ? (
-                <View style={{ padding: 5, borderRadius: 20, backgroundColor: '#792648' }}>
+                <View style={{ padding: 5, borderRadius: 20, backgroundColor: colors.plum }}>
                   <Check size={15} color="white" />
                 </View>
               ) : (
-                <Plus size={20} color="#6a6069" />
+                <Plus size={20} color={colors.muted} />
               )}
             </Pressable>
           )
@@ -497,7 +498,11 @@ export function NewBill({
           <CustomerSearch
             client={client}
             onSelect={(c) => {
-              chooseCustomer({ name: c.name, customer_id: c.id, mobile_hint: maskMobile(c.mobile) })
+              chooseCustomer({
+                name: c.name,
+                customer_id: c.id,
+                mobile_hint: maskMobile(c.mobile),
+              })
               pick(undefined)
             }}
           />
@@ -533,7 +538,7 @@ export function NewBill({
                     <Avatar name={employee.name} index={index} />
                     <Text style={[s.name, s.grow]}>{employee.name}</Text>
                     {employee.id === account.id && <Text style={s.accent}>You</Text>}
-                    <Plus size={18} color="#792648" />
+                    <Plus size={18} color={colors.plum} />
                   </Pressable>
                 ))}
               </>
@@ -559,7 +564,7 @@ export function NewBill({
                 {customer ? (customer.mobile_hint ?? 'Customer added') : 'Add customer'}
               </Text>
             </View>
-            {!booked && <ChevronRight size={17} color="#776973" />}
+            {!booked && <ChevronRight size={17} color={colors.muted} />}
           </Pressable>
           <View style={s.heading}>
             <Text style={u.sub}>
@@ -600,7 +605,7 @@ export function NewBill({
                     <Text style={s.money}>
                       {subtotal === null ? '—' : formatLkr(subtotal).slice(4)}
                     </Text>
-                    <Pencil size={16} color="#776973" />
+                    <Pencil size={16} color={colors.muted} />
                   </View>
                   {!!issue && <Text style={s.warning}>{issue}</Text>}
                 </Pressable>

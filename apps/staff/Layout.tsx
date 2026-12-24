@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { colors } from './theme'
 import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native'
 import { ArrowLeft, ArrowRight, ChevronDown, Check } from 'lucide-react-native'
 import { initials, formatLkr } from '@flash/shared'
@@ -46,7 +47,7 @@ export function Panes({
   )
 }
 export const tones = [
-  ['#fbe9ef', '#872749'],
+  [colors.highlight, colors.accent],
   ['#edf0fa', '#365498'],
   ['#e5f3ed', '#116b4e'],
   ['#fbefdc', '#995909'],
@@ -56,7 +57,9 @@ export function Avatar({ name, index = 0 }: { name: string; index?: number }) {
   const [backgroundColor, color] = tones[index % tones.length]
   return (
     <View style={[u.avatar, { backgroundColor }]}>
-      <Text style={{ color, fontWeight: '700', fontSize: 13 }}>{initials(name)}</Text>
+      <Text style={{ color, fontFamily: 'Inter', fontWeight: '600', fontSize: 13 }}>
+        {initials(name)}
+      </Text>
     </View>
   )
 }
@@ -78,7 +81,7 @@ export function Status({ label }: { label: string }) {
     ]
   return (
     <View style={[u.badge, { backgroundColor }]}>
-      <Text style={{ color, fontWeight: '600', fontSize: 12 }}>● {label}</Text>
+      <Text style={{ color, fontFamily: 'Inter', fontWeight: '600', fontSize: 12 }}>● {label}</Text>
     </View>
   )
 }
@@ -92,7 +95,7 @@ export function Heading({ title, back }: { title: string; back?: () => void }) {
           accessibilityLabel="Back"
           onPress={back}
         >
-          <ArrowLeft color="#604f5b" size={20} />
+          <ArrowLeft color={colors.muted} size={20} />
         </Pressable>
       )}
       <Text style={s.title}>{title}</Text>
@@ -177,7 +180,7 @@ export function Select({
         <Text style={[selected ? s.name : s.meta, s.grow]}>
           {selected?.name ?? placeholder ?? 'Choose ' + label.toLowerCase()}
         </Text>
-        <ChevronDown size={18} color="#70626b" />
+        <ChevronDown size={18} color={colors.muted} />
       </Pressable>
       {open && !disabled && (
         <View style={u.list}>
@@ -193,7 +196,7 @@ export function Select({
               style={[s.line, u.inline]}
             >
               <Text style={[s.name, s.grow]}>{item.name}</Text>
-              {item.id === value && <Check size={18} color="#792648" />}
+              {item.id === value && <Check size={18} color={colors.plum} />}
             </Pressable>
           ))}
         </View>
@@ -211,10 +214,15 @@ export const u = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badge: { borderRadius: 24, alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 11 },
+  badge: {
+    borderRadius: 24,
+    alignSelf: 'flex-start',
+    paddingVertical: 7,
+    paddingHorizontal: 11,
+  },
   square: {
     borderWidth: 1,
-    borderColor: '#e7dfe3',
+    borderColor: colors.border,
     borderRadius: 11,
     width: 44,
     height: 44,
@@ -224,19 +232,25 @@ export const u = StyleSheet.create({
   },
   list: {
     backgroundColor: 'white',
-    borderColor: '#ede5e9',
+    borderColor: colors.border,
     borderWidth: 1,
     borderRadius: 15,
     paddingHorizontal: 16,
     paddingVertical: 6,
   },
-  sub: { color: '#2b202b', fontWeight: '700', fontSize: 18, letterSpacing: -0.35 },
+  sub: {
+    fontFamily: 'Manrope',
+    color: colors.plum,
+    fontWeight: '700',
+    fontSize: 18,
+    letterSpacing: -0.35,
+  },
   bottom: { gap: 12, marginTop: 'auto', paddingTop: 16 },
   notice: { backgroundColor: '#e5f3ed', padding: 14, borderRadius: 10, gap: 6 },
   row: {
     minHeight: 78,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#e6dfe3',
+    borderColor: colors.border,
     paddingVertical: 14,
     flexDirection: 'row',
     gap: 12,

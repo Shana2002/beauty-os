@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronRight, Download, Printer, RefreshCw } from 'lucide-react'
 import {
+  appName,
   dateLabel,
   formatLkr,
   localTime,
@@ -66,7 +67,7 @@ export function Reports({ client, overview, link, go }: Props) {
     const a = document.createElement('a')
     a.href = url
     a.download =
-      ['Flash', topic, monthly ? 'monthly' : 'daily', data.start, data.end].join('-') + '.csv'
+      [appName, topic, monthly ? 'monthly' : 'daily', data.start, data.end].join('-') + '.csv'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -147,8 +148,10 @@ export function Reports({ client, overview, link, go }: Props) {
         <div className="report-body">
           {!overview && (
             <div className="report-caption">
-              <strong>Flash Salon · {topic}</strong> {monthly ? 'Monthly' : 'Daily'} ·{' '}
-              {dateLabel(data.start, 'long')}
+              <strong>
+                {appName} · {topic}
+              </strong>{' '}
+              {monthly ? 'Monthly' : 'Daily'} · {dateLabel(data.start, 'long')}
               {monthly ? ' – ' + dateLabel(data.end, 'long') : ''} · Asia/Colombo · LKR
             </div>
           )}
@@ -233,7 +236,7 @@ function Highlights({ data, monthly, open, choose }: HighlightsProps) {
           {formatLkr(received)}
           <ChevronRight />
         </button>
-        <div className="split-bar" style={{ background: received ? '#83c9b2' : '#eee7ea' }}>
+        <div className="split-bar" style={{ background: received ? '#83c9b2' : 'var(--border)' }}>
           <div style={{ width: (received ? (100 * t.cash) / received : 0) + '%' }} />
         </div>
         <button className="report-stat" onClick={() => open('Collections')}>

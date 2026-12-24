@@ -14,7 +14,7 @@
   flex-wrap: wrap;
 }
 .period {
-  background: #eee7ea;
+  background: var(--border);
   border-radius: 12px;
   padding: 4px;
 }
@@ -23,16 +23,16 @@
   padding: 9px 15px;
   border: 0;
   background: transparent;
-  color: #715f69;
+  color: var(--muted);
   min-height: 38px;
 }
 .period button[aria-pressed='true'] {
   background: white;
-  color: #792648;
-  box-shadow: 0 1px 3px #34192d15;
+  color: var(--plum);
+  box-shadow: 0 1px 3px #21192310;
 }
 .report-tabs {
-  border-bottom: 1px solid #e7dce1;
+  border-bottom: 1px solid var(--border);
 }
 .report-tabs button {
   border-radius: 0;
@@ -40,8 +40,8 @@
   font-size: 14px;
 }
 .report-tabs button[aria-pressed='true'] {
-  color: #792648;
-  border-color: #792648;
+  color: var(--plum);
+  border-color: var(--gold);
 }
 .report-body,
 .report-highlights,
@@ -54,11 +54,11 @@
 .report-caption,
 .report-note {
   font-size: 14px;
-  color: #725f6b;
+  color: var(--muted);
 }
 .report-caption strong {
   margin-right: 12px;
-  color: #34192d;
+  color: var(--plum);
 }
 .report-highlights {
   grid-template-columns: minmax(0, 1.65fr) minmax(315px, 1fr);
@@ -86,7 +86,7 @@
 }
 .report-link,
 .report-amount svg {
-  color: #792648;
+  color: var(--plum);
 }
 .report-link {
   font-size: 14px;
@@ -100,7 +100,7 @@ h2 .report-link {
   height: 150px;
   gap: 3%;
   margin: 20px 0 10px;
-  background: repeating-linear-gradient(to bottom, #efe9eb 0 1px, transparent 1px 31px);
+  background: repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 31px);
 }
 .bar-chart.month {
   gap: 1%;
@@ -111,7 +111,7 @@ h2 .report-link {
   flex-direction: column;
   justify-content: flex-end;
   font-size: 12px;
-  color: #756272;
+  color: var(--muted);
   padding-bottom: 26px;
   position: relative;
 }
@@ -124,13 +124,13 @@ h2 .report-link {
   width: 90%;
   max-width: 52px;
   border-radius: 7px 7px 0 0;
-  background: #ecc1d3;
+  background: var(--rose);
 }
 .bar-chart button[aria-current] span,
 .bar-chart button:hover span,
 .split-bar div,
 .report-stat i {
-  background: #81294e;
+  background: var(--plum);
 }
 .bar-chart button span.negative {
   background: repeating-linear-gradient(45deg, #a53b26 0 4px, #f1a694 4px 8px);
@@ -186,7 +186,7 @@ h2 .report-link {
 .report-table th,
 .report-table td {
   padding: 12px 8px;
-  border-bottom: 1px solid #ede6e9;
+  border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .report-table.wide td {
@@ -196,8 +196,8 @@ h2 .report-link {
   white-space: nowrap;
 }
 .report-table th {
-  color: #71616c;
-  background: #faf6f8;
+  color: var(--muted);
+  background: var(--ivory);
   font-size: 13px;
 }
 .report-table tr > :last-child {

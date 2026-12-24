@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { drawerStatus } from './cash.ts'
+import { appName } from './display.ts'
 import { localTime, salonDay } from './visits.ts'
 
 const text = z.string()
@@ -211,7 +212,15 @@ function employees(r: OwnerReport) {
   >()
   function person(id: string, name: string) {
     if (!people.has(id))
-      people.set(id, { name, units: 0, sales: 0, bookings: 0, served: 0, cancelled: 0, missed: 0 })
+      people.set(id, {
+        name,
+        units: 0,
+        sales: 0,
+        bookings: 0,
+        served: 0,
+        cancelled: 0,
+        missed: 0,
+      })
     return people.get(id)!
   }
   for (const line of r.lines)
@@ -522,7 +531,7 @@ export function reportCsv(r: OwnerReport, topic: Topic, monthly: boolean) {
     return '"' + safe.replaceAll('"', '""') + '"'
   }
   const rows: Cell[][] = [
-    ['Flash Salon', topic, monthly ? 'Monthly' : 'Daily', r.start, r.end, 'Asia/Colombo', 'LKR'],
+    [appName, topic, monthly ? 'Monthly' : 'Daily', r.start, r.end, 'Asia/Colombo', 'LKR'],
   ]
   for (const section of reportTables(r, topic, monthly)) {
     rows.push([], [section.title], section.columns, ...section.rows.map((x) => x.cells))

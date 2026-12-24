@@ -84,7 +84,7 @@ function publish(update) {
       '--verify-tag',
       '--latest',
       '--title',
-      `Flash Salon Studio ${update.version} · Android development`,
+      `${JSON.parse(read('apps/staff/app.json')).expo.name} ${update.version} · Android development`,
       '--notes-file',
       'dist/RELEASE_NOTES.md',
       ...files,
