@@ -6,6 +6,7 @@ import { processBrands, requestBrand } from '../platform/branding.mjs'
 import { fixtures, settings } from '../platform/directory.mjs'
 import { service } from '../platform/http.mjs'
 import { localPanel } from '../platform/local-panel.mjs'
+import { providers } from '../platform/providers.mjs'
 import { affected, workflowRun } from '../platform/release.mjs'
 import { empty, status } from '../platform/store.mjs'
 
@@ -190,6 +191,58 @@ test('request review checks assignments before a queue confirmation and cancella
   assert.equal((await op({ cancel: result.data.id })).status, 409)
   assert.equal((await op({ request })).status, 200)
 })
+test('manual connection queues an existing project without exposing the key in status', async () => {
+  const { op } = panel()
+  const projectRef = 'c'.repeat(20)
+  const request = {
+    action: 'adopt',
+    name: 'Orchid',
+    environment: 'local',
+    slug: 'orchid',
+    host: 'orchid.localhost',
+    owner: 'owner@example.test',
+    region: 'ap-south-1',
+    projectRef,
+    supabaseUrl: 'https://' + projectRef + '.supabase.co',
+    publishableKey: 'sb_publishable_fixture_only_orchid',
+  }
+  for (const invalid of [
+    { action: 'create', projectRef: undefined },
+    { supabaseUrl: 'https://' + 'd'.repeat(20) + '.supabase.co' },
+    { supabaseUrl: request.supabaseUrl + '.example.org' },
+    { supabaseUrl: undefined },
+    { publishableKey: undefined },
+    { publishableKey: 'sb_secret_example_only' },
+  ])
+    assert.equal((await op({ request: { ...request, ...invalid } })).status, 400)
+  assert.equal((await op({ request })).status, 200)
+  assert.equal((await op()).data.jobs.length, 0)
+  assert.equal((await op({ request, confirm: request.host })).status, 202)
+  const { data } = await op()
+  assert.equal(data.jobs[0].action, 'adopt')
+  assert.equal(data.jobs[0].projectRef, projectRef)
+  assert.ok(!JSON.stringify(data).includes(request.publishableKey))
+  assert.equal((await op({ request })).status, 409)
+})
+
+test('worker checks the selected publishable key and rejects a mismatch before setup', async (t) => {
+  const ref = 'c'.repeat(20)
+  const env = { SUPABASE_ACCESS_TOKEN: 'test', SUPABASE_ORG: 'test' }
+  const p = providers(env, { stage: 'staging' })
+  const key = 'sb_publishable_fixture_selected'
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const result = url.endsWith('/api-keys?reveal=true')
+      ? [
+          { type: 'publishable', api_key: 'sb_publishable_fixture_first' },
+          { type: 'publishable', api_key: key },
+        ]
+      : { ref, organization_slug: 'test' }
+    return Response.json(result)
+  })
+  assert.equal(await p.publishable(ref, key), key)
+  await assert.rejects(p.ready({ ref, info: { publishableKey: key + 'x' } }), /publishable key/)
+})
+
 test('release links point to the protected workflow run and operator logic triggers a web build', () => {
   const run = { GITHUB_REPOSITORY: 'example/beautyos', GITHUB_RUN_ID: '124' }
   assert.equal(workflowRun(run), 'example/beautyos/actions/runs/124')
