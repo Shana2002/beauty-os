@@ -2,6 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkPasswordLink, passwordLink } from '../apps/admin/src/passwordLink.ts'
 
+test('callback credentials stay with their issuing project', () => {
+  const origin = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'
+  const token = Buffer.from(JSON.stringify({ iss: origin + '/auth/v1' })).toString('base64url')
+  const url = new URL('https://flash.localhost/welcome#access_token=a.' + token + '.c&type=invite')
+  assert.equal(passwordLink(url, origin), 'invite')
+  assert.equal(passwordLink(url, 'https://bbbbbbbbbbbbbbbbbbbb.supabase.co'), 'invalid')
+})
 const link = (path) => passwordLink(new URL(path, 'https://salon.example'))
 
 test('a recovery email opens password reset at the site root or the invitation URL', () => {

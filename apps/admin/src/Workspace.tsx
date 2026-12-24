@@ -32,6 +32,7 @@ import {
 import { AppointmentsPage } from './Appointments'
 import { CustomersPage } from './Customers'
 import { Transactions } from './Transactions'
+import { useShop } from './shop'
 import { Brand } from './main'
 import { CatalogPage } from './Catalog'
 import { Reports, type ReportLink } from './Reports'
@@ -50,6 +51,7 @@ const links = [
 ] as const
 type Props = { me: Member; client: Client; logout: () => void }
 export function Workspace({ me, client, logout }: Props) {
+  const shop = useShop()
   const [section, select] = useState('Overview')
   const [editor, edit] = useState<Employee | null>()
   const [employees, setTeam] = useState<Employee[]>()
@@ -105,7 +107,7 @@ export function Workspace({ me, client, logout }: Props) {
         </nav>
         <div className="foot">
           <p>
-            <MapPin size={15} /> Kochchikade
+            <MapPin size={15} /> {shop.displayName}
           </p>
           <div className="me">
             <span className="avatar">{initials(me.name)}</span>

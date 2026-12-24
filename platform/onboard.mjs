@@ -1,0 +1,106 @@
+import { randomBytes } from 'node:crypto'
+import QRCode from 'qrcode'
+import { directory, intent } from './directory.mjs'
+import { projectRef } from '../packages/shared/src/shop.ts'
+export function routing(shops, cfg) {
+  return directory(
+    shops.map(({ config, host, status, code }) => ({ config, host, status, code })),
+    cfg,
+  )
+}
+export async function provision(state, job, provider, cfg, save) {
+  if (job.step === 'complete') return
+  const info = intent(job.info, cfg)
+  const name = 'beautyos-' + cfg.stage + '-' + job.id
+  async function step(key, action) {
+    job.step = key
+    await save()
+    await action()
+    if (!job.done.includes(key)) job.done.push(key)
+    await save()
+  }
+  try {
+    await step('project', async () => {
+      if (!job.ref) {
+        const matches = await provider.find(name)
+        if (matches.length > 1 || (!matches.length && job.requested))
+          throw Error('Reconcile creation first')
+        if (matches.length === 1) {
+          if (!job.requested) throw Error('Unexpected match')
+          job.ref = projectRef.parse(matches[0])
+        } else {
+          await provider.credentials(info)
+          job.requested = true
+          await save()
+          job.ref = projectRef.parse(await provider.create(name, info))
+        }
+        await save()
+      }
+      if (
+        state.shops.some(
+          (row) => row.config.projectRef === job.ref && row.config.shopId !== job.shopId,
+        ) ||
+        state.jobs.some((j) => j.id !== job.id && j.ref === job.ref)
+      )
+        throw Error('Duplicate reference')
+      await provider.ready(job)
+    })
+    await step('schema', async () => {
+      job.schema = await provider.schema(job)
+    })
+    await step('services', async () => {
+      await provider.configure(job)
+    })
+    await step('access', async () => {
+      await provider.verify(job)
+    })
+    if (info.action === 'create' && !job.done.includes('invite')) {
+      await step('invite', async () => {
+        const invited = await provider.owner(job)
+        if (invited) return
+        if (job.inviting) throw Error('Verify owner invite delivery')
+        job.inviting = true
+        await save()
+        await provider.invite(job)
+      })
+    }
+    await step('publish', async () => {
+      job.code ??=
+        randomBytes(5).toString('hex').toUpperCase() +
+        '-' +
+        randomBytes(5).toString('hex').toUpperCase()
+      await save()
+      const shop = {
+        code: job.code,
+        host: info.host,
+        status: 'active',
+        schema: job.schema,
+        fingerprint: job.fingerprint,
+        lastRelease: provider.commit,
+        capabilities: ['checkout', 'receipts', 'invite-employee'],
+        config: {
+          shopId: job.shopId,
+          slug: info.slug,
+          environment: info.environment,
+          displayName: info.name,
+          configVersion: 1,
+          projectRef: job.ref,
+          supabaseUrl: 'https://' + job.ref + '.supabase.co',
+          publishableKey: await provider.publishable(job.ref),
+          branding: { accentColor: '#633D50', logoUrl: null, receiptFooter: '' },
+        },
+      }
+      const next = [...state.shops.filter((s) => s.config.shopId !== job.shopId), shop]
+      const qr = await QRCode.toDataURL(job.code, { margin: 3, width: 280 })
+      await provider.publish(routing(next, cfg))
+      state.shops = next
+      job.qr = qr
+      job.step = 'complete'
+      delete job.failed
+    })
+  } catch {
+    job.failed = job.step
+    await save()
+    throw Error('Shop setup stopped at ' + job.failed)
+  }
+}

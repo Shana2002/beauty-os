@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { colors } from './theme'
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { isRunningInExpoGo } from 'expo'
 import { File, Paths } from 'expo-file-system'
 import { Download } from 'lucide-react-native'
@@ -10,10 +10,16 @@ import { apkUrl, checkUpdate, installUpdate, type Update } from './update'
 declare const process: { env: Record<string, string | undefined> }
 const { name, version, android } = require('./app.json').expo
 const installed = { version, versionCode: android.versionCode }
-const enabled = !isRunningInExpoGo() && process.env.EXPO_PUBLIC_ENVIRONMENT === 'development'
+const enabled =
+  !!process.env.EXPO_PUBLIC_API_ORIGIN &&
+  Platform.OS === 'android' &&
+  !isRunningInExpoGo() &&
+  process.env.EXPO_PUBLIC_ENVIRONMENT === 'development'
 const hour = 60 * 60 * 1000
 
-export function useAppUpdates(disconnected: boolean) {
+export function useAppUpdates(disconnected: boolean, safe: boolean) {
+  const idle = useRef(false)
+  idle.current = safe
   const [update, setUpdate] = useState<Update>()
   const [dismissed, dismiss] = useState<number>()
   const [checking, setChecking] = useState(false)
@@ -93,7 +99,7 @@ export function useAppUpdates(disconnected: boolean) {
       }
       if (controller.signal.aborted) return
       setProgress(100)
-      if (AppState.currentState === 'active') await installUpdate(target, apk)
+      if (idle.current && AppState.currentState === 'active') await installUpdate(target, apk)
       setReady(true)
     } catch {
       setReady(false)
@@ -107,7 +113,7 @@ export function useAppUpdates(disconnected: boolean) {
     }
   }
 
-  if (!enabled) return {}
+  if (!enabled || !safe) return {}
   const busy = progress !== undefined
   const notice = update && dismissed !== update.versionCode && (
     <View style={styles.notice}>

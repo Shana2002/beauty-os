@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useShop } from './shop'
 import { Back, DateField, Grid, Row, Badge, Find } from './Directory'
 import { salonDay, dateLabel, expenseTotals } from '@flash/shared'
 import { Settlement } from './Settlement'
@@ -30,6 +31,7 @@ export function Transactions({
   client: Client
   kind: 'bills' | 'expenses'
 }) {
+  const shop = useShop()
   const sales = kind === 'bills'
   const [policy, set] = useState<Config>()
   const [salesRows, list] = useState<Receipt[]>([])
@@ -179,7 +181,9 @@ export function Transactions({
             <p>
               {dateLabel(salonDay(new Date(bill.posted_at)), 'long')} · {bill.cashier}
             </p>
+            <strong>{shop.displayName}</strong>
             <Lines bill={bill} />
+            <p>{shop.branding.receiptFooter}</p>
             <div className="bottom">{back}</div>
           </section>
           <Settlement

@@ -1,7 +1,12 @@
+import { Operator } from './Operator'
+import { ShopContext, useShop } from './shop'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import {
+  publicError,
+  validateShop,
+  type Shop,
   appName,
   connect,
   endSession,
@@ -16,6 +21,16 @@ import { checkPasswordLink, passwordLink } from './passwordLink'
 import './style.css'
 
 export function Brand({ welcome = false }: { welcome?: boolean }) {
+  const shop = useShop()
+  if (shop.branding.logoUrl)
+    return (
+      <img
+        className="brand"
+        alt={shop.displayName}
+        referrerPolicy="no-referrer"
+        src={shop.branding.logoUrl}
+      />
+    )
   return (
     <picture className="brand">
       {welcome && <source media="(min-width: 821px)" srcSet="/beautyos-primary.svg" />}
@@ -24,18 +39,8 @@ export function Brand({ welcome = false }: { welcome?: boolean }) {
   )
 }
 
-function makeClient(detectSessionInUrl: boolean) {
-  const env = import.meta.env
-  return connect(
-    env.VITE_SUPABASE_URL,
-    env.VITE_SUPABASE_PUBLISHABLE_KEY,
-    env.VITE_ENVIRONMENT,
-    detectSessionInUrl,
-  )
-}
-
 type Challenge = { id: string; qr?: string; secret?: string }
-async function challenge(client: Client): Promise<Challenge> {
+async function challenge(client: Client, issuer: string): Promise<Challenge> {
   const mfa = client.auth.mfa
   const factors = await mfa.listFactors()
   if (factors.error) throw factors.error
@@ -45,7 +50,7 @@ async function challenge(client: Client): Promise<Challenge> {
     if (factor.factor_type === 'totp' && factor.status === 'unverified')
       await mfa.unenroll({ factorId: factor.id })
   }
-  const enrollment = await mfa.enroll({ factorType: 'totp', issuer: appName })
+  const enrollment = await mfa.enroll({ factorType: 'totp', issuer })
   if (enrollment.error) throw enrollment.error
   return {
     id: enrollment.data.id,
@@ -55,14 +60,15 @@ async function challenge(client: Client): Promise<Challenge> {
 }
 
 function Portal({ reset }: { reset: (notice: string) => void }) {
-  const [link] = useState(() => passwordLink(location))
+  const shop = useShop()
+  const [link] = useState(() => passwordLink(location, shop.supabaseUrl))
   const [linkStatus, setLinkStatus] = useState<'checking' | 'ready' | 'invalid'>(
     link ? 'checking' : 'ready',
   )
   const ready = linkStatus === 'ready'
   const [client] = useState(() => {
     try {
-      return makeClient(link === 'invite' || link === 'recovery')
+      return connect(shop, { callback: link === 'invite' || link === 'recovery' })
     } catch {
       return null
     }
@@ -156,7 +162,7 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
       const account = factor
         ? await readAccess(client)
         : await signIn(client, value('email'), value('password'))
-      if (account.role === 'mfa') setFactor(await challenge(client))
+      if (account.role === 'mfa') setFactor(await challenge(client, shop.displayName))
       else if (account.role === 'admin') {
         setFactor(undefined)
         setMember(account)
@@ -181,7 +187,7 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
     <main className="login">
       <aside>
         <Brand welcome />
-        <p>Kochchikade · Sri Lanka</p>
+        <p>{shop.displayName}</p>
       </aside>
       <section>
         <form className="auth" onSubmit={submit} key={factor?.id}>
@@ -193,8 +199,9 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
                 ? 'Account recovery'
                 : 'Studio administration'}
           </div>
+          <strong>{shop.displayName}</strong>
           <h1>{title()}</h1>
-          {import.meta.env.VITE_ENVIRONMENT === 'development' && (
+          {shop.environment !== 'production' && (
             <p>Test environment. Use fictional client details only.</p>
           )}
           {client && linkStatus === 'checking' && <p role="status">Checking your link…</p>}
@@ -272,11 +279,7 @@ function Portal({ reset }: { reset: (notice: string) => void }) {
               )}
             </>
           )}
-          {!client && (
-            <p role="alert">
-              Configure the admin environment and Supabase publishable key to sign in.
-            </p>
-          )}
+          {!client && <p role="alert">Shop connection unavailable. Reload to try again.</p>}
           {error && <p role="alert">{error}</p>}
           {ready && (
             <button className="primary" disabled={busy || !client}>
@@ -313,4 +316,63 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+function ShopPortal() {
+  const [shop, setShop] = useState<Shop>()
+  const [error, setError] = useState('')
+  const [retry, reload] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    let active = true
+    setError('')
+    fetch('/api/shop-config', { cache: 'no-store', redirect: 'error', signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          if (active) setError(publicError(res.status))
+          return
+        }
+        const value = validateShop(
+          await res.json(),
+          import.meta.env.DEV ? 'local' : import.meta.env.VITE_ENVIRONMENT,
+        )
+        if (!active) return
+        document.title = value.displayName + ' · BeautyOS'
+        document.documentElement.style.setProperty('--accent', value.branding.accentColor)
+        setShop(value)
+      })
+      .catch(() => {
+        if (active) setError(publicError(503))
+      })
+      .finally(() => clearTimeout(timer))
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [retry])
+  return shop ? (
+    <ShopContext.Provider value={shop}>
+      <App />
+    </ShopContext.Provider>
+  ) : (
+    <main className="login">
+      <aside>
+        <img width="175" alt={appName} src="/beautyos-primary.svg" />
+      </aside>
+      <section>
+        <div className="auth">
+          <h1>BeautyOS</h1>
+          <p role="status">{error || 'Opening your shop…'}</p>
+          {error && (
+            <button className="primary" onClick={() => reload(retry + 1)}>
+              Retry
+            </button>
+          )}
+        </div>
+      </section>
+    </main>
+  )
+}
+createRoot(document.getElementById('root')!).render(
+  location.hostname.startsWith('admin.') ? <Operator /> : <ShopPortal />,
+)

@@ -150,10 +150,37 @@ try {
   )
   await startServer()
   sql('-f', 'tests/supabase-fixture.sql')
-  for (const f of readdirSync('supabase/migrations')
+  const migrations = readdirSync('supabase/migrations')
     .filter((f) => f.endsWith('.sql'))
-    .sort())
-    sql('-f', 'supabase/migrations/' + f)
+    .sort()
+  const previous = '20261213130344'
+  const migrate = (database, files) => {
+    for (const f of files) sql('-d', database, '-f', 'supabase/migrations/' + f)
+  }
+  migrate(
+    'postgres',
+    migrations.filter((f) => f.slice(0, 14) <= previous),
+  )
+  const pending = migrations.filter((f) => f.slice(0, 14) > previous)
+  sql('-c', 'create database neshe template postgres')
+  migrate('neshe', pending)
+  const inventory = JSON.parse(
+    sql(
+      '-d',
+      'neshe',
+      '-c',
+      'select row_to_json(report) from (' +
+        readFileSync('platform/inventory.sql', 'utf8') +
+        ') report',
+    ),
+  )
+  assert.equal(inventory.allowed, 4)
+  assert.equal(inventory.exposed, 0)
+  assert.equal(inventory.private_receipts, true)
+  const second = (...args) => sql('-d', 'neshe', ...args)
+  assert.equal(second('-c', 'select count(*) from salon.employees').trim(), '0')
+  second('-f', 'tests/access.sql')
+  second('-f', 'tests/phase2.sql')
   sql('-f', 'tests/access.sql')
   sql('-f', 'tests/phase2.sql')
   // Move the synthetic open session to an earlier business day, then run
@@ -207,6 +234,23 @@ try {
   )
   console.log('Concurrent drawer opening passed.')
   sql('-f', 'tests/phase3.sql')
+  const stats =
+    "select count(*),sum(amount_cents) from salon.payments; select md5(string_agg(id::text||email,',' order by id)) from auth.users; select sum(units) from salon.stock_moves;select count(*) from storage.objects"
+  const before = sql('-c', stats)
+  migrate('postgres', pending)
+  assert.equal(sql('-c', stats), before)
+  assert.equal(second('-c', 'select count(*) from salon.payments').trim(), '0')
+  second('-f', 'tests/phase3.sql')
+  second('-c', "update salon.employees set name='Second salon' where name='Anu'")
+  second('-f', 'tests/issuer.sql')
+  assert.equal(sql('-c', stats), before)
+  assert.equal(
+    sql('-c', "select count(*) from salon.employees where name='Second salon'").trim(),
+    '0',
+  )
+  console.log(
+    'Two databases, matching users and checkout keys, old-client upgrade and issuer policies passed.',
+  )
   writeFileSync(
     raceFile,
     `
@@ -234,7 +278,9 @@ try {
     ).trim(),
     '0|7|7|7',
   )
-  console.log('Cash sales, staff price adjustments, expenses, retries and concurrent last unit passed.')
+  console.log(
+    'Cash sales, staff price adjustments, expenses, retries and concurrent last unit passed.',
+  )
   console.log('Catalog, stock and drawer checks passed.')
   console.log('Database access, storage, invitation, replay and revocation tests passed.')
   sql('-f', 'tests/phase4.sql')

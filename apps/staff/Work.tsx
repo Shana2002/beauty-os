@@ -8,37 +8,64 @@ import { device } from './device'
 import { expired, related, type Entry } from './offline'
 import { StaffWork } from './sync'
 
-declare const process: { env: Record<string, string | undefined> }
-const project = process.env.EXPO_PUBLIC_ENVIRONMENT + '|' + process.env.EXPO_PUBLIC_SUPABASE_URL
-const sessionKey = 'flash.active.v1'
+import { binding, type Shop } from '@flash/shared'
+import { database, pending } from './binding'
 type Access = { project: string; member: Member; authId: string; refresh: string; last: number }
-export function remember(member: Member, authId: string, refresh: string, last: number) {
-  SecureStore.setItem(sessionKey, JSON.stringify({ project, member, authId, refresh, last }))
+const sessionKey = (shop: Shop) => 'beautyos.session.' + binding(shop)
+export function remember(
+  shop: Shop,
+  member: Member,
+  authId: string,
+  refresh: string,
+  last: number,
+) {
+  SecureStore.setItem(
+    sessionKey(shop),
+    JSON.stringify({ project: binding(shop), member, authId, refresh, last }),
+    { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
+  )
 }
-export function forget() {
-  SecureStore.setItem(sessionKey, '')
+export function forget(shop: Shop) {
+  SecureStore.setItem(sessionKey(shop), '')
 }
-export function restore(): Access | undefined {
-  const value = SecureStore.getItem(sessionKey)
-  if (!value) return
-  const saved: Access = JSON.parse(value)
+export function restore(shop: Shop): Access | undefined {
+  const raw = SecureStore.getItem(sessionKey(shop))
+  if (!raw) return
+  const saved: Access = JSON.parse(raw)
   if (
-    saved.project === project &&
+    saved.project === binding(shop) &&
     saved.member.role === 'staff' &&
-    saved.refresh &&
     saved.authId &&
+    saved.refresh &&
     !expired(saved.last)
   )
     return saved
-  forget()
+  forget(shop)
 }
-
-export function openWork(client: Client, member: Member, authId: string) {
-  return new StaffWork(
-    client,
-    authId,
-    device(openDatabaseSync('flash-staff.db'), [project, authId, member.id].join('|')),
-  )
+export function storageFor(shop: Shop) {
+  const { file, prefix } = database(shop)
+  const db = openDatabaseSync(file, { useNewConnection: true })
+  let closed = false
+  return {
+    pending() {
+      if (!db.getFirstSync("select name from sqlite_master where type='table' and name='work'"))
+        return false
+      return pending(
+        db.getAllSync<{ owner: string; ledger: string; draft: string }>(
+          'select owner,ledger,draft from work',
+        ),
+        shop,
+      )
+    },
+    open(client: Client, member: Member, authId: string) {
+      return new StaffWork(client, authId, device(db, [prefix, authId, member.id].join('|')))
+    },
+    close() {
+      if (closed) return
+      db.closeSync()
+      closed = true
+    },
+  }
 }
 export const Workspace = createContext<StaffWork | null>(null)
 export function useWork() {

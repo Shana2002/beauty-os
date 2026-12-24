@@ -20,48 +20,31 @@ test('the admin portal identifies BeautyOS and ships the matching browser icon s
   )
 })
 
-test('Vercel builds require production settings and reject shared development', () => {
+test('production validates server routing and rejects legacy public keys, preview hosts and mixed stages', () => {
   const settings = {
+    SHOP_ENV: 'production',
+    BASE_DOMAIN: 'salons.example.org',
     VITE_ENVIRONMENT: 'production',
-    VITE_SUPABASE_URL: 'https://production.example.org',
-    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    GLOBAL_CONFIG: 'https://example.invalid/fixture',
+    OPS_REDIS_URL: 'https://fixture.upstash.io',
+    OPS_REDIS_TOKEN: 'test',
   }
   checkProduction(settings)
-  for (const name of Object.keys(settings)) {
-    assert.throws(() => checkProduction({ ...settings, [name]: '[SENSITIVE]' }), new RegExp(name))
-  }
-  for (const invalid of [
-    { VITE_ENVIRONMENT: 'development' },
-    { VITE_SUPABASE_URL: '' },
-    { VITE_SUPABASE_URL: 'http://localhost:54321' },
-    { VITE_SUPABASE_URL: ' https://production.example.org' },
-    { VITE_SUPABASE_URL: 'https://ctrrbykwbsggdpcxbjjb.supabase.co/' },
-    { VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_test' },
-    { VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' },
-  ]) {
-    assert.throws(() => checkProduction({ ...settings, ...invalid }), /Configure the production/)
-  }
-})
-
-test('shared testing requires explicit opt-in, the exact test project and a publishable key', () => {
-  const settings = {
-    VITE_ENVIRONMENT: 'development',
-    VITE_SUPABASE_URL: 'https://ctrrbykwbsggdpcxbjjb.supabase.co',
-    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
-  }
-  assert.throws(() => checkProduction(settings))
-  assert.throws(() => checkProduction(settings, 'unknown'))
-  checkProduction(settings, 'shared-development')
-  for (const invalid of [
-    { VITE_ENVIRONMENT: 'production' },
-    { VITE_SUPABASE_URL: 'https://production.example.org' },
-    { VITE_SUPABASE_URL: settings.VITE_SUPABASE_URL + '.example.org' },
-    { VITE_SUPABASE_PUBLISHABLE_KEY: '[SENSITIVE]' },
-    { VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_test' },
+  for (const override of [
+    { SHOP_ENV: 'local' },
+    { BASE_DOMAIN: 'evil.vercel.app' },
+    { BASE_DOMAIN: 'http://test' },
+    { GLOBAL_CONFIG: '' },
+    { VERCEL_ENV: 'preview' },
+    { VITE_SUPABASE_URL: 'https://project.invalid' },
+    { VITE_SUPABASE_PUBLISHABLE_KEY: 'wrong' },
+    { VITE_ENVIRONMENT: 'staging' },
+    { LEGACY_HOST: 'old.example.org' },
+    { EXPO_PUBLIC_TOKEN: 'wrong' },
   ])
-    assert.throws(() => checkProduction({ ...settings, ...invalid }, 'shared-development'))
+    assert.throws(() => checkProduction({ ...settings, ...override }))
+  assert.throws(() => checkProduction(settings, 'unknown'))
 })
-
 test('both Vercel project roots check production settings and serve password links', () => {
   for (const root of ['.', 'apps/admin']) {
     const config = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'))

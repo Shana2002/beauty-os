@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   checks:
@@ -26,10 +26,11 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.19.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - name: Test migrations, access, concurrency and recovery in disposable PostgreSQL
@@ -39,14 +40,21 @@ jobs:
           pnpm test:db
       - name: Build admin portal
         run: pnpm build
-      - name: Bundle Android staff app
-        run: pnpm build:android
+      - run: pnpm build:mobile
+      - run: pnpm scan
 
-  deploy:
+  stage:
     needs: checks
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (vars.BEAUTYOS_RELEASES == 'staging' || vars.BEAUTYOS_RELEASES == 'enabled') && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH
     uses: ./.github/workflows/deploy.yaml
-    secrets:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    with:
+      stage: staging
+      task: release
+
+  production:
+    needs: stage
+    if: vars.BEAUTYOS_RELEASES == 'enabled'
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      stage: production
+      task: release

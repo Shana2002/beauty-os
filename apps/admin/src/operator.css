@@ -1,0 +1,43 @@
+.operations {
+  max-width: 1050px;
+  margin: auto;
+  padding: 4vw;
+}
+.operations header,
+.operations article,
+.operations form {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.operations h1 {
+  margin-right: auto;
+}
+.operations article,
+.operations form,
+.operations pre {
+  padding: 22px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 12px 0;
+  overflow: auto;
+}
+.operations form {
+  align-items: flex-end;
+}
+.operations label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.operations input,
+.operations select {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--outline);
+}
+.operations h2 {
+  margin-top: 32px;
+}

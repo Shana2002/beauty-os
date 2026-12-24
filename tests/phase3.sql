@@ -22,7 +22,7 @@ declare
   oil jsonb:=jsonb_build_object('item_id',catalog->'items'->0->'id','quantity',1,'unit_cents',180000,'list_cents',180000);
   bill jsonb:=jsonb_build_object('version',gen_random_uuid(),'session_id',drawer,'lines',jsonb_build_array(wash,oil));
   payload jsonb:=jsonb_build_object('bill',bill,'tendered_cents',400000);
-  k uuid:=gen_random_uuid();
+  k uuid:='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   sale jsonb;
   expense jsonb;
   paid jsonb;

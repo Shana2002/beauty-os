@@ -46,48 +46,19 @@ Cash shows an estimate during an outage, using the last drawer snapshot plus thi
 
 ## Run locally
 
-Use Node.js 24, pnpm 10.34.9, Supabase CLI 3, Docker and an Android emulator or device. Run these commands from the repository root.
-
-```sh
-pnpm install --frozen-lockfile
-supabase start
-supabase status
-```
-
-New local projects apply the [database migrations](supabase/migrations) on startup. For an existing local stack, run `supabase migration up --local` to apply pending migrations.
-
-### Configure both clients
-
-Copy each example to the indicated path if the file is missing. Use the **publishable key** from `supabase status` in both files. Keep `.env` files out of Git.
-
-| Client | Example | Local file | Default API URL |
-| --- | --- | --- | --- |
-| Admin | [Admin template](apps/admin/.env.example) | `apps/admin/.env` | `http://127.0.0.1:54321` |
-| Staff | [Staff template](apps/staff/.env.example) | `apps/staff/.env` | `http://10.0.2.2:54321` |
-
-The staff URL reaches the host from the Android emulator. For a physical device, set `EXPO_PUBLIC_SUPABASE_URL` to a development URL reachable from the device.
+Use Node 24 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile`, then `pnpm admin`. Open [Flash](http://flash.localhost:5173) and [Neshe](http://neshe.localhost:5173). Start Expo with `pnpm staff`. The fixture codes are `FLASH-DEMO` and `NESHE-DEMO`. These fixtures test routing and confirmation. For logins, use the [two-stack setup](docs/shops.md#local-checks) and bootstrap an independent test owner per project.
 
 ### Start the apps and invite the first users
 
-1. Open the local Studio URL from `supabase status`. If the project has no owner, paste [bootstrap.sql](supabase/bootstrap.sql) into the SQL editor, replace the sample address there and run it once. This reserves the first owner profile.
-2. In three separate terminals, run `supabase functions serve invite-employee`, `pnpm admin` and `pnpm staff`. Open [the local admin portal](http://localhost:5173) and use the Expo terminal to launch Android.
+1. Open the test project's Studio. If the project has no owner, paste [bootstrap.sql](supabase/bootstrap.sql) into the SQL editor, replace the sample address and run it once.
+2. Follow the [local stack instructions](docs/shops.md#local-checks) and open the shop hostname.
 3. In Studio, choose **Authentication → Users → Invite user** and invite the reserved address. Open the link in the local email inbox on the admin computer. Set a password of at least 12 characters, scan the setup QR code with an authenticator app and verify the code to finish administrator sign-in.
 4. In the portal, choose **Employees → Invite employee**. Choose **Staff** and enter the employee’s email. For a scheduling-only profile, choose **No login**.
 5. Open the staff invitation in the local inbox and set the password on the portal’s `/welcome` page. Staff sign in on Android. Administrators sign in on the web with MFA.
 
 ## Builds and releases
 
-| Workflow | Trigger | Result |
-| --- | --- | --- |
-| [CI](.github/workflows/ci.yaml) | Branch pushes, pull requests and manual runs | Checks types, runs unit and database tests, builds the portal and bundles the Android app. |
-| [Vercel deployment](.github/workflows/deploy.yaml) | Successful CI on `main` | Builds the portal with production settings and deploys `apps/admin/dist`. |
-| [Android development APK](.github/workflows/android.yaml) | Version tag, published release or manual run on `main` | Tests, builds and signs the APK. Tagged builds publish the APK, checksum and update manifest to GitHub Releases. |
-
-**Vercel setup.** Add `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as GitHub repository secrets. Configure the production Supabase URL, publishable key and environment in Vercel. When all three secrets are absent, CI can pass with deployment skipped. Check the deployment job for the published URL.
-
-**Android releases.** Increment both versions in `apps/staff/app.json`, add matching release notes and push a `vX.Y.Z` tag from tested `main`. The workflow publishes the [GitHub release](https://github.com/Shana2002/flash-salon-app/releases). A manual run on `main` only builds a test artifact.
-
-See [deployment and signing instructions](docs/deployment.md) for the full configuration. Before launch, complete the [hosted recovery drill](docs/recovery.md) and [device pilot](Flash-Salon-Phase-Plan.md#phase-8).
+The [coordinator](.github/workflows/ci.yaml) validates every change and gates the shared web and mobile releases behind staging and per-project checks. Production automation starts disabled. See the [operator guide](docs/shops.md), [development APK instructions](docs/deployment.md) and [recovery rehearsal](docs/recovery.md).
 
 ## Development walkthroughs
 
@@ -187,24 +158,13 @@ In **Catalog → Import**, paste a JSON array or select a JSON file with up to 5
 
 ## Environments
 
-Use a different Supabase project for development, staging and production. Both clients for a given environment use the same project. Keep each environment's values in its own build configuration. Only the project URL, environment name and **publishable** key belong in client builds.
-
-| Setting | Development | Staging | Production |
-| --- | --- | --- | --- |
-| `VITE_ENVIRONMENT` and `EXPO_PUBLIC_ENVIRONMENT` | development | staging | production |
-| `VITE_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_URL` | Local API | Staging HTTPS API | Live HTTPS API |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Local key | Staging key | Live key |
-| Edge Function `ADMIN_ORIGIN` | http://localhost:5173 | Staging web origin | Live web origin |
-
-Set `ADMIN_ORIGIN` without a trailing slash. Serve the Vite entry point for `/welcome` and keep the invitation fragment intact. Keep privileged keys confined to the Edge runtime and the separate backup runner.
-
-Test the migrations in staging before production. After checking the selected project, apply migrations, deploy `invite-employee` and bootstrap an owner independently in each project. The two invitation transport migrations record a temporary setup step on the initial hosted project. Fresh projects skip it before an owner exists. Neither migration sends mail.
+Each salon has its own Supabase project per environment. Vite knows only the environment. Expo also knows the API origin. Both resolve the shop before creating a client. Keep all project keys out of build settings. See the [settings table](docs/shops.md#one-time-setup) and [worker template](platform/.env.example).
 
 ### Hosted Auth settings
 
 - Disable anonymous sign-in. Enable email and password sign-in, email confirmation, and TOTP enrollment and verification. Set a minimum password length of 12 characters and configure SMTP.
 - In **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**. The local config does not control this hosted setting. The database separately rejects Auth users without a matching active reservation and rejects unconfirmed, uninvited registrations at commit.
-- In the email provider settings, enable leaked-password protection if the project plan supports it. In **URL Configuration**, set the site URL to the actual admin origin and allow its `/welcome` URL. For a development browser on the same computer use `http://localhost:5173` and `http://localhost:5173/welcome`. Remote recipients need a reachable HTTPS admin site.
+- In the email provider settings, enable leaked-password protection if the project plan supports it. In **URL Configuration**, set the site URL to the actual admin origin and allow its `/welcome` URL. For a local browser use the matching shop hostname and its exact `/welcome` URL. Remote recipients need a reachable HTTPS admin site.
 - Public API functions execute as the caller. Only private implementations elevate privileges. The private tables intentionally have no client policies. Direct access is denied and all app access goes through the checked functions.
 
 ## Check the implementation

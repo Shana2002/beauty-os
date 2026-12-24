@@ -26,8 +26,7 @@ jobs:
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_ENVIRONMENT: development
-      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
-      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ vars.EXPO_PUBLIC_API_ORIGIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,15 +35,15 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 24.19.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Check development configuration and release notes
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          [[ "$EXPO_PUBLIC_SUPABASE_URL" == https://ctrrbykwbsggdpcxbjjb.supabase.co ]]
-          [[ "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          pnpm install --frozen-lockfile
+          node --input-type=module -e "import { checkMobile } from './scripts/check-production.mjs'; checkMobile(process.env,'development')"
           version="$(node -p "require('./apps/staff/app.json').expo.version")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
@@ -57,7 +56,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - name: Ensure Android build tools are installed
@@ -109,7 +107,7 @@ jobs:
           compression-level: 0
           retention-days: 14
       - name: Publish Android update
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && vars.ENABLE_DEVELOPMENT_APK == 'enabled'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/android-release.mjs --publish

@@ -1,3 +1,5 @@
+// @refresh reset
+// Native handles and abort signals belong to one mount, including during Fast Refresh.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   AppState,
@@ -41,11 +43,13 @@ import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 import { colors, fonts } from './theme'
 import { ConnectionError } from '@flash/shared'
-import { Workspace, openWork, remember, restore, forget, SyncBanner, SyncStatus } from './Work'
+import { ActivationGate, type ActiveProps } from './Activation'
+import { safeUpdate } from './binding'
+import * as Updates from 'expo-updates'
+import { Workspace, storageFor, remember, restore, forget, SyncBanner, SyncStatus } from './Work'
 import { expired as isExpired, type Draft } from './offline'
 import { useAppUpdates } from './AppUpdates'
 
-declare const process: { env: Record<string, string | undefined> }
 void SplashScreen.preventAutoHideAsync()
 
 const menu = ['New bill', 'Today', 'Customers', 'Expenses', 'Cash']
@@ -61,17 +65,6 @@ function DeveloperCredit() {
   )
 }
 
-function createStaffClient() {
-  try {
-    return connect(
-      process.env.EXPO_PUBLIC_SUPABASE_URL!,
-      process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-      process.env.EXPO_PUBLIC_ENVIRONMENT!,
-    )
-  } catch {
-    return null
-  }
-}
 export default function App() {
   const [attempt, reset] = useState({ id: 0, note: '' })
   const [loaded, fontError] = useFonts(fonts)
@@ -80,24 +73,45 @@ export default function App() {
   }, [loaded, fontError])
   if (!loaded && !fontError) return null
   return (
-    <Session
-      key={attempt.id}
-      notice={attempt.note}
-      close={(note) => reset({ id: attempt.id + 1, note })}
-    />
+    <ActivationGate>
+      {(props) => (
+        <Session
+          {...props}
+          key={attempt.id}
+          notice={attempt.note}
+          close={(note) => reset({ id: attempt.id + 1, note })}
+        />
+      )}
+    </ActivationGate>
   )
 }
 
-function Session({ notice, close }: { notice: string; close: (note: string) => void }) {
+function Session({
+  shop,
+  recheck,
+  switchShop,
+  notice,
+  close,
+}: ActiveProps & { notice: string; close: (note: string) => void }) {
   const network = useNetworkState()
   const disconnected = network.isConnected === false || network.isInternetReachable === false
-  const updates = useAppUpdates(disconnected)
+  const [controller] = useState(() => new AbortController())
+  const [storage] = useState(() => storageFor(shop))
+  const [client] = useState<Client>(() => connect(shop, { signal: controller.signal }))
+  useEffect(
+    () => () => {
+      controller.abort()
+      void client.removeAllChannels()
+      void client.auth.stopAutoRefresh()
+      storage.close()
+    },
+    [controller, client, storage],
+  )
   const wide = useWindowDimensions().width >= 760
-  const [client] = useState<Client | null>(createStaffClient)
   const [saved] = useState(() => {
     try {
-      const access = client ? restore() : undefined
-      return access && { ...access, work: openWork(client!, access.member, access.authId) }
+      const access = restore(shop)
+      return access && { ...access, work: storage.open(client, access.member, access.authId) }
     } catch {
       return undefined
     }
@@ -141,7 +155,7 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
   const persisted = useRef(last.current)
   function persist() {
     if (!closed.current && account && work && token.current) {
-      remember(account, work.authId, token.current, last.current)
+      remember(shop, account, work.authId, token.current, last.current)
       persisted.current = last.current
     }
   }
@@ -150,16 +164,22 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
     if (closed.current) return
     closed.current = true
     work?.stop()
-    forget()
-    close(note)
-    if (client) void endSession(client).catch(() => {})
+    forget(shop)
+    setBusy(true)
+    void Promise.race([
+      endSession(client).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]).finally(() => close(note))
   }
   async function submit() {
     if (!client || busy || disconnected) return
     say('')
     setBusy(true)
     try {
+      await recheck(controller.signal)
+      if (closed.current) return
       const member = await signIn(client, email, password)
+      if (closed.current) return
       if (member.role !== 'staff') return leave('Administrators sign in on the web.')
       setEmail('')
       setPassword('')
@@ -169,8 +189,8 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       } = await client.auth.getSession()
       if (!session) throw Error()
       token.current = session.refresh_token
-      const next = openWork(client, member, session.user.id)
-      remember(member, next.authId, token.current, last.current)
+      const next = storage.open(client, member, session.user.id)
+      remember(shop, member, next.authId, token.current, last.current)
       setWork(next)
       setAccount(member)
     } catch {
@@ -209,6 +229,8 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       if (expired()) return leave('Locked after inactivity. Sign in again.')
       checking = true
       try {
+        await recheck(controller.signal)
+        if (!active || closed.current || !foreground) return
         let {
           data: { session },
           error,
@@ -262,12 +284,53 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
       subscription.remove()
     }
   }, [account, client, work, disconnected])
+  const [blocked] = useState(() => {
+    try {
+      return storage.pending()
+    } catch {
+      return true
+    }
+  })
+  const safe = safeUpdate(!!account || busy, blocked, !disconnected)
+  const updates = useAppUpdates(!safe, safe)
+  useEffect(() => {
+    if (!safe || !Updates.isEnabled) return
+    let live = true
+    void Updates.checkForUpdateAsync()
+      .then((result) => {
+        if (live && result.isAvailable) return Updates.fetchUpdateAsync()
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [safe])
+  function changeShop() {
+    if (busy || account || closed.current) return
+    try {
+      if (storage.pending())
+        return Alert.alert(
+          'Finish saved work',
+          'Sign in to this shop and sync all accounts and finish or clear open bills before switching.',
+        )
+      closed.current = true
+      forget(shop)
+      controller.abort()
+      switchShop()
+    } catch {
+      Alert.alert('Could not check pending work. Keep this shop selected.')
+    }
+  }
   const [profile, toggle] = useState(false)
   const nav = (
     <View style={wide ? s.rail : s.tabs}>
       {wide && (
         <View style={s.railBrand}>
-          <Image source={logo} style={s.railIcon} accessible={false} />
+          <Image
+            source={shop.branding.logoUrl ? { uri: shop.branding.logoUrl } : logo}
+            style={s.railIcon}
+            accessible={false}
+          />
           <Text style={s.logo} numberOfLines={1} adjustsFontSizeToFit>
             {appName}
           </Text>
@@ -323,10 +386,14 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.center}>
           <View style={s.card}>
             <View style={s.brandRow}>
-              <Image source={logo} style={s.signInIcon} accessible={false} />
+              <Image
+                source={shop.branding.logoUrl ? { uri: shop.branding.logoUrl } : logo}
+                style={s.signInIcon}
+                accessible={false}
+              />
               <View style={s.full}>
                 <Text style={s.brand}>{appName}</Text>
-                <Text style={s.muted}>Kochchikade · Sri Lanka</Text>
+                <Text style={s.muted}>{shop.displayName}</Text>
               </View>
             </View>
             <Text style={s.h1}>Staff sign in</Text>
@@ -354,18 +421,28 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
             {disconnected && <Text style={s.feedback}>Connect to the internet to sign in.</Text>}
             {(!client || message) && (
               <Text accessibilityLiveRegion="polite" style={s.feedback}>
-                {!client
-                  ? 'Configure the staff environment and Supabase publishable key.'
-                  : message}
+                {!client ? 'Shop connection unavailable.' : message}
               </Text>
             )}
             <Pressable
               accessibilityRole="button"
               disabled={disconnected || !client || busy || !email || !password}
               onPress={submit}
-              style={[s.primary, (disconnected || !client || busy || !email || !password) && s.dim]}
+              style={[
+                s.primary,
+                { backgroundColor: shop.branding.accentColor },
+                (disconnected || !client || busy || !email || !password) && s.dim,
+              ]}
             >
               <Text style={s.white}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={changeShop}
+              style={{ padding: 16, alignItems: 'center' }}
+            >
+              <Text style={s.chosen}>Switch shop</Text>
             </Pressable>
           </View>
           {updates.settings}
@@ -439,6 +516,10 @@ function Session({ notice, close }: { notice: string; close: (note: string) => v
                     <Text style={s.chosen}>Close</Text>
                   </Pressable>
                 </View>
+                <Text style={s.name}>{shop.displayName}</Text>
+                <Text style={s.muted}>
+                  BeautyOS {require('./app.json').expo.version} · Sign out to switch shops.
+                </Text>
                 <SyncStatus />
                 {updates.settings}
                 <View style={s.panel}>

@@ -1,0 +1,21 @@
+name: Process shop requests
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        required: true
+        type: choice
+        options: [staging, production]
+  schedule:
+    - cron: '13,43 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    if: github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && (vars.BEAUTYOS_ONBOARDING == 'enabled' || (vars.BEAUTYOS_ONBOARDING == 'staging' && inputs.stage == 'staging'))
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      stage: ${{ inputs.stage || 'production' }}
+      task: worker

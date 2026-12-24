@@ -7,11 +7,19 @@ declare const Deno: {
 }
 const url = Deno.env.get('SUPABASE_URL')!
 const options = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: options })
-const origin = Deno.env.get('ADMIN_ORIGIN') || 'http://localhost:5173'
-
-Deno.serve((req) =>
-  invite(req, origin, {
+const ref = Deno.env.get('SHOP_PROJECT_REF')
+const local = url.startsWith('http://kong:') || url.startsWith('http://127.0.0.1:')
+const origin = Deno.env.get('ADMIN_ORIGIN') || (local ? 'http://localhost:5173' : '')
+const legacy = Deno.env.get('LEGACY_ORIGIN')
+Deno.serve(async (req) => {
+  if (
+    !local &&
+    (!ref || url !== 'https://' + ref + '.supabase.co' || !/^https:\/\/[a-z0-9.-]+$/.test(origin))
+  )
+    return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: options })
+  const allowed = legacy && legacy === req.headers.get('origin') ? legacy : origin
+  return invite(req, allowed, {
     async target(token, employee) {
       const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
         auth: options,
@@ -26,5 +34,5 @@ Deno.serve((req) =>
       const { error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo })
       return !error
     },
-  }),
-)
+  })
+})

@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from './database.ts'
 
+import { binding, validateShop, type Shop } from './shop.ts'
+export * from './shop.ts'
 export type { Database }
 export * from './catalog.ts'
 export * from './cash.ts'
@@ -63,17 +65,33 @@ const member = details.extend({ id: z.uuid(), role: z.enum(['staff', 'admin']) }
 export type Member = z.infer<typeof member>
 const access = z.union([member, z.object({ role: z.literal('mfa') })])
 
-export function connect(url: string, key: string, environment: string, detectSessionInUrl = false) {
-  if (
-    !['development', 'staging', 'production'].includes(environment) ||
-    !url ||
-    !key ||
-    (!/^https:\/\//.test(url) && !(environment === 'development' && /^http:\/\//.test(url))) ||
-    !key.startsWith('sb_publishable_')
-  )
-    throw new Error('Check the environment, project URL and publishable key.')
-  return createClient<Database>(url, key, {
-    auth: { persistSession: false, detectSessionInUrl, autoRefreshToken: true },
+export function connect(value: Shop, options: { callback?: boolean; signal?: AbortSignal } = {}) {
+  const shop = validateShop(value, value.environment)
+  // Keep browser sessions in memory. The native adapter persists only a scoped refresh token.
+  return createClient<Database>(shop.supabaseUrl, shop.publishableKey, {
+    auth: {
+      storageKey: binding(shop),
+      persistSession: false,
+      detectSessionInUrl: !!options.callback,
+      autoRefreshToken: true,
+    },
+    global: {
+      fetch: async (input, init) => {
+        const parent = options.signal
+        if (!parent) return fetch(input, init)
+        const controller = new AbortController()
+        const abort = () => controller.abort()
+        if (parent.aborted || init?.signal?.aborted) abort()
+        parent.addEventListener('abort', abort)
+        init?.signal?.addEventListener('abort', abort)
+        try {
+          return await fetch(input, { ...init, signal: controller.signal })
+        } finally {
+          parent.removeEventListener('abort', abort)
+          init?.signal?.removeEventListener('abort', abort)
+        }
+      },
+    },
   })
 }
 export async function readAccess(client: Client) {

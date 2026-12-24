@@ -1,0 +1,19 @@
+{
+  "sourceCommit": "d0bbb9d",
+  "environment": "development",
+  "projectRef": "ctrrbykwbsggdpcxbjjb",
+  "hostedHistory": "unverified",
+  "migrations": {
+    "20261212141428_access.sql": "951fa028093b24f5c475de1fc61819ea6527f29878b43ef56feec1b1581a31e4",
+    "20261212142218_owner_invitation_transport.sql": "3bc2d204de959f14f4f69760aee1338e7224740d5b1e139a8231ecb747826538",
+    "20261212143058_retire_owner_invitation_transport.sql": "7fc3913ac97d1c67c0a605164e7cafc083f36e74d74ed4824430a670ebc20ece",
+    "20261212163453_catalog_and_drawer.sql": "c286c5abc4b5ddaa47ce085f7124d8330003c5871d58da6bbeb9e0da47b840e2",
+    "20261212180717_cash_checkout.sql": "4bbd801c9eb7ce02dcbfd97e71e843ad2c5acfc2ed5b5d9c843bdceafa4b2f64",
+    "20261212190053_customers_and_visits.sql": "afc75d3e78764edbfc37e089fb784524b0b34f50e2c988d8236c0b4a94ed2148",
+    "20261213074750_screen_details.sql": "13d5fd57a58873fd97c9a2465eb3c3eb5ebd4e17261e420204277e012be1f8ec",
+    "20261213074824_transfers_and_refunds.sql": "d48852ee0cc345e2e83d74d7332cc7b884420dcbe0b3847d62d88306870f715c",
+    "20261213084605_drawer_close_and_deposits.sql": "00d6f3b85780a0e9c3fb0fc0a490e196c663b8c12977be108be3517e8cf7ec37",
+    "20261213091509_owner_reports.sql": "3e056ad2dd10f72e053885bdb3fe36d3e5d990782ac7ff3bf24725072d86f117",
+    "20261213130344_staff_price_adjustments.sql": "bb052d9a86e25be81675dd06b0f22b6ea7a01c17f8b706215f831b064d1b2f12"
+  }
+}

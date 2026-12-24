@@ -4,6 +4,18 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
+    "shops:validate": "node scripts/shops.mjs validate",
+    "shops:adopt": "node scripts/shops.mjs adopt",
+    "shops:create": "node scripts/shops.mjs create",
+    "shops:status": "node scripts/shops.mjs status",
+    "shops:migrate": "node scripts/shops.mjs migrate",
+    "shops:worker": "node scripts/shops.mjs worker",
+    "shops:brand": "node scripts/shops.mjs brand",
+    "test:isolation": "node --test --test-isolation=none tests/isolation.test.mjs tests/offline.test.mjs",
+    "test:release": "node --test --test-isolation=none tests/release.test.mjs tests/android-update.test.mjs tests/deployment.test.mjs",
+    "scan": "node scripts/scan.mjs",
+    "lint": "prettier --no-semi --single-quote --print-width 100 --check platform/*.mjs scripts/shops.mjs scripts/scan.mjs packages/shared/src/shop.ts tests/isolation.test.mjs tests/release.test.mjs apps/staff/Activation.tsx apps/staff/binding.ts apps/admin/src/Operator.tsx",
+    "build:mobile": "pnpm --filter @flash/staff exec expo export --platform all",
     "admin": "pnpm --filter @flash/admin dev",
     "staff": "pnpm --filter @flash/staff start",
     "typecheck": "tsc -p packages/shared && tsc -p apps/admin && tsc -p apps/staff && tsc -p supabase/functions",
@@ -12,6 +24,11 @@
     "test": "node --test --test-isolation=none tests/*.test.mjs",
     "test:db": "node tests/database.mjs",
     "db:types": "node tests/database.mjs --types"
+  },
+  "dependencies": {
+    "@vercel/global-config": "1.5.1",
+    "qrcode": "1.5.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.120.0",

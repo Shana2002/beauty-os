@@ -6,7 +6,6 @@ import { salonDay, dateLabel, type Catalog } from '@flash/shared'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
-  appName,
   localTime,
   paymentStatus,
   transferInput,
@@ -305,12 +304,13 @@ function Replacement({
 }
 
 function BillDetails({ sale }: { sale: Receipt }) {
+  const shop = useShop()
   return (
     <View style={s.sheet}>
       <Text style={sale.status === 'paid' ? s.good : s.warning}>
         {paymentStatus(sale)} · {sale.status === 'paid' ? 'Receipt' : 'Bill'} #FS-{sale.number}
       </Text>
-      <Text style={s.title}>{appName}</Text>
+      <Text style={s.title}>{shop.displayName}</Text>
       <Text style={s.meta}>
         {new Date(sale.posted_at).toLocaleString('en-GB', { timeZone: businessTimeZone })} ·{' '}
         {sale.cashier}
@@ -348,6 +348,7 @@ function BillDetails({ sale }: { sale: Receipt }) {
       ) : (
         <Text style={s.good}>Verified bank transfer</Text>
       )}
+      <Text style={s.meta}>{shop.branding.receiptFooter}</Text>
       {sale.credits.map((c) => (
         <Text style={s.meta} key={c.id}>
           {c.source
@@ -360,6 +361,7 @@ function BillDetails({ sale }: { sale: Receipt }) {
   )
 }
 
+import { useShop } from './Activation'
 export function TodaySales({ client, offline }: { client: Client; offline: boolean }) {
   const work = useWork()
   const rows = work.view.sales.filter((r) => salonDay(new Date(r.posted_at)) === salonDay())

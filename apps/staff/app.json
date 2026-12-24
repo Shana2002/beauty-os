@@ -2,11 +2,19 @@
   "expo": {
     "name": "BeautyOS",
     "slug": "beautyos",
-    "version": "1.1.5",
+    "version": "1.2.0",
     "primaryColor": "#211923",
     "backgroundColor": "#F8F6F2",
     "icon": "./assets/icon.png",
     "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a BeautyOS shop code.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-image-picker",
         {
@@ -22,12 +30,15 @@
         }
       ]
     ],
-    "platforms": ["android"],
+    "platforms": ["android", "ios"],
+    "ios": { "supportsTablet": true },
+    "runtimeVersion": { "policy": "fingerprint" },
+    "updates": { "enabled": false, "checkAutomatically": "NEVER" },
     "orientation": "default",
     "userInterfaceStyle": "light",
     "android": {
       "package": "lk.flashsalon.staff",
-      "versionCode": 9,
+      "versionCode": 10,
       "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "allowBackup": false,
       "adaptiveIcon": {

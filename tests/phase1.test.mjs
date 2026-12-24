@@ -60,8 +60,14 @@ test('sign-in uses the live role and handles MFA and deactivation', async () => 
   assert.deepEqual(await readAccess(client), response)
   response = null
   await assert.rejects(readAccess(client))
-  assert.throws(() => connect('http://localhost', 'key', 'production'))
-  assert.throws(() => connect('https://example.test', 'sb_secret_bad', 'development'))
+  assert.throws(() => connect({ supabaseUrl: 'http://localhost', environment: 'production' }))
+  assert.throws(() =>
+    connect({
+      supabaseUrl: 'https://example.test',
+      publishableKey: 'sb_secret_bad',
+      environment: 'development',
+    }),
+  )
 })
 test('only the caller-authorized destination can receive an invitation', async () => {
   const origin = 'https://salon.example'

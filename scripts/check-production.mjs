@@ -1,29 +1,40 @@
-const sharedProject = 'https://ctrrbykwbsggdpcxbjjb.supabase.co'
-
-// Vercel's production domain can host the test portal only by explicit opt-in.
-// Validate the selected environment and project together before Vite bundles them.
+import { settings } from '../platform/directory.mjs'
+import { apiOrigin } from '../packages/shared/src/shop.ts'
 export function checkProduction(env, target = 'production') {
-  if (target !== 'production' && target !== 'shared-development')
-    throw new Error('Unknown ADMIN_DEPLOYMENT_TARGET.')
-  const testing = target === 'shared-development'
-  const expected = testing ? 'development' : 'production'
-  const { VITE_ENVIRONMENT, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY } = env
-  const project = URL.parse(VITE_SUPABASE_URL)
-  const invalid = []
-  if (VITE_ENVIRONMENT !== expected) invalid.push(`VITE_ENVIRONMENT (expected ${expected})`)
-  if (testing) {
-    if (![sharedProject, sharedProject + '/'].includes(VITE_SUPABASE_URL))
-      invalid.push('VITE_SUPABASE_URL (expected the shared development project)')
-  } else if (
-    project?.protocol !== 'https:' ||
-    !VITE_SUPABASE_URL.startsWith('https://') ||
-    project.hostname === new URL(sharedProject).hostname
+  if (!['production', 'staging', 'development'].includes(target)) throw Error('Unknown deployment')
+  const cfg = settings(env)
+  if (
+    cfg.stage !== target ||
+    env.VITE_ENVIRONMENT !== target ||
+    !env.GLOBAL_CONFIG ||
+    env.GLOBAL_CONFIG === '[SENSITIVE]' ||
+    !env.OPS_REDIS_URL ||
+    !env.OPS_REDIS_TOKEN ||
+    !!cfg.alias !== !!cfg.legacyId ||
+    !!cfg.alias !== !!env.LEGACY_PROJECT_REF ||
+    !/^https:\/\/[a-z0-9-]+\.upstash\.io$/.test(env.OPS_REDIS_URL) ||
+    !env.GLOBAL_CONFIG.startsWith('https://') ||
+    (env.OPERATOR_SHA256 && !/^[a-f0-9]{64}$/.test(env.OPERATOR_SHA256))
   )
-    invalid.push('VITE_SUPABASE_URL (expected the production HTTPS project URL)')
-  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(VITE_SUPABASE_PUBLISHABLE_KEY))
-    invalid.push('VITE_SUPABASE_PUBLISHABLE_KEY (expected a publishable key)')
-  if (invalid.length)
-    throw new Error(`Configure the ${target} settings in Vercel: ` + invalid.join(', '))
+    throw Error('Invalid routing settings')
+  for (const key of Object.keys(env))
+    if (
+      /^(VITE_|EXPO_PUBLIC_)/.test(key) &&
+      !['VITE_ENVIRONMENT', 'EXPO_PUBLIC_ENVIRONMENT', 'EXPO_PUBLIC_API_ORIGIN'].includes(key)
+    )
+      throw Error('Unexpected public setting')
 }
-
+export function checkMobile(env, stage) {
+  if (stage !== env.EXPO_PUBLIC_ENVIRONMENT || stage === 'local')
+    throw Error('Wrong mobile environment')
+  apiOrigin(env.EXPO_PUBLIC_API_ORIGIN, stage)
+  if (
+    Object.keys(env).some(
+      (k) =>
+        k.startsWith('EXPO_PUBLIC_') &&
+        !['EXPO_PUBLIC_ENVIRONMENT', 'EXPO_PUBLIC_API_ORIGIN'].includes(k),
+    )
+  )
+    throw Error('Unexpected public setting')
+}
 if (import.meta.main) checkProduction(process.env, process.env.ADMIN_DEPLOYMENT_TARGET)
