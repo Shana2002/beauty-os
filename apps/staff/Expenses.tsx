@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { expenseTotals, dateLabel, localTime, timeLabel, salonDay } from '@flash/shared'
 import { Heading, Metric, Next, Select, Total, Panes, u, useTablet } from './Layout'
-import { ShoppingBag, ChevronRight, Landmark } from 'lucide-react-native'
-import { Pressable, Text, TextInput, View } from 'react-native'
-import { getDocumentAsync } from 'expo-document-picker'
-import { File, Paths } from 'expo-file-system'
+import { Camera, Paperclip, ShoppingBag, ChevronRight, Landmark } from 'lucide-react-native'
+import { Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { formatLkr, parseLkr, type Client } from '@flash/shared'
 import { Action, s } from './Controls'
 import { useWork } from './Work'
+import {
+  chooseReceipt,
+  ReceiptError,
+  takeReceiptPhoto,
+  type ExpenseReceipt,
+} from './expenseReceipt'
 
 export function Expenses({
   client,
@@ -33,44 +37,40 @@ export function Expenses({
   const [date, setDate] = useState('')
   const [source, select] = useState<'drawer' | 'bank'>('drawer')
   const [note, describe] = useState('')
-  const [file, attach] = useState<{ bytes: ArrayBuffer; type: string; name: string }>()
+  const [file, attach] = useState<ExpenseReceipt>()
   const [message, report] = useState('')
   const [success, confirm] = useState('')
   const [tick, refresh] = useState(0)
   const [preparing, prepare] = useState(false)
+  const [picking, setPicking] = useState(false)
   const working = useRef(false)
   const cents = parseLkr(amount)
-  const frozen = preparing
+  const frozen = preparing || picking
   useEffect(() => {
     if (!visible) return
     if (!offline) void work.transactions('expenses')
     setDate((d) => d || salonDay())
   }, [work, tick, visible, offline])
-  async function pick() {
+  async function pick(camera: boolean) {
+    if (working.current) return
+    working.current = true
+    setPicking(true)
+    Keyboard.dismiss()
     report('')
     try {
-      const result = await getDocumentAsync({
-        type: ['image/jpeg', 'image/png', 'application/pdf'],
-        copyToCacheDirectory: true,
-      })
-      if (result.canceled) return
-      const asset = result.assets[0]
-      const local = new File(asset.uri)
-      try {
-        if (local.size > 5 * 1024 * 1024) {
-          report('Select a receipt up to 5 MB.')
-          return
-        }
-        attach({
-          bytes: await local.arrayBuffer(),
-          name: asset.name,
-          type: asset.mimeType ?? 'application/octet-stream',
-        })
-      } finally {
-        if (local.uri.startsWith(Paths.cache.uri + '/')) local.delete()
-      }
-    } catch {
-      report('Could not read the attachment. Choose a JPEG, PNG or PDF.')
+      const receipt = await (camera ? takeReceiptPhoto() : chooseReceipt())
+      if (receipt) attach(receipt)
+    } catch (error) {
+      report(
+        error instanceof ReceiptError
+          ? error.message
+          : camera
+            ? 'Could not take a bill photo. Try again or choose a file.'
+            : 'Could not read the attachment. Choose a JPEG, PNG or PDF.',
+      )
+    } finally {
+      working.current = false
+      setPicking(false)
     }
   }
   async function submit() {
@@ -181,20 +181,71 @@ export function Expenses({
         value={date}
         onChangeText={setDate}
       />
-      <View style={s.input}>
-        <Action
-          title={file ? 'Remove ' + file.name : 'Attach receipt'}
-          subtle
-          disabled={frozen}
-          onPress={() => (file ? attach(undefined) : pick())}
-        />
+      <View style={{ gap: 8 }}>
+        <Text style={s.label}>Receipt (optional)</Text>
+        {file && (
+          <View style={s.input}>
+            {file.preview && (
+              <Image
+                accessibilityLabel="Bill photo preview"
+                source={{ uri: file.preview }}
+                resizeMode="contain"
+                style={{ height: 180, marginTop: 12 }}
+              />
+            )}
+            <View style={u.inline}>
+              <Text numberOfLines={2} style={[s.meta, s.grow]}>
+                {file.name}
+              </Text>
+              <Action
+                title="Remove"
+                subtle
+                disabled={frozen}
+                onPress={() => {
+                  report('')
+                  attach(undefined)
+                }}
+              />
+            </View>
+          </View>
+        )}
+        <View style={[u.inline, { gap: 8, flexWrap: 'wrap' }]}>
+          {[
+            { label: file?.preview ? 'Retake photo' : 'Take photo', Icon: Camera, camera: true },
+            { label: 'Choose file', Icon: Paperclip, camera: false },
+          ].map(({ label, Icon, camera }) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: frozen }}
+              disabled={frozen}
+              onPress={() => pick(camera)}
+              style={({ pressed }) => [
+                s.input,
+                u.inline,
+                { flexGrow: 1, justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+                (frozen || pressed) && s.dim,
+              ]}
+            >
+              <Icon size={18} color="#82234b" />
+              <Text style={s.accent}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={s.meta} accessibilityLiveRegion="polite">
+          {picking ? 'Preparing receipt…' : 'JPEG, PNG or PDF up to 5 MB'}
+        </Text>
       </View>
-      {!!message && <Text style={s.warning}>{message}</Text>}
+      {!!message && (
+        <Text style={s.warning} accessibilityRole="alert">
+          {message}
+        </Text>
+      )}
       <View style={u.bottom}>
         <Next
           title={preparing ? 'Saving…' : offline ? 'Save expense offline' : 'Record expense'}
           amount={cents ?? undefined}
-          disabled={preparing || !valid}
+          disabled={frozen || !valid}
           onPress={submit}
         />
       </View>

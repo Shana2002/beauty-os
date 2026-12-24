@@ -323,10 +323,8 @@ test('drawer accounting requires the known open session for today', async () => 
     assert.equal(work.state.queue.length, 0)
   }
 })
-test('receipt bytes stay private until the attached expense is acknowledged', async () => {
-  const expense = cost()
-  expense.payload.evidence = auth + '/' + expense.key
-  const { work, reopen, client, store, db } = fixture((op, args) =>
+function expenseFixture() {
+  return fixture((op, args) =>
     op === 'posting_result'
       ? { data: null }
       : {
@@ -340,6 +338,12 @@ test('receipt bytes stay private until the attached expense is acknowledged', as
           },
         },
   )
+}
+
+test('receipt bytes stay private until the attached expense is acknowledged', async () => {
+  const expense = cost()
+  expense.payload.evidence = auth + '/' + expense.key
+  const { work, reopen, client, store, db } = expenseFixture()
   const bytes = new Uint8Array([1, 2, 3])
   await work.submit(expense, { bytes: bytes.buffer, type: 'image/png' })
   assert.equal(device(db, 'another account').bytes(expense.key), undefined)
@@ -359,4 +363,42 @@ test('receipt bytes stay private until the attached expense is acknowledged', as
   assert.equal(next.state.queue.length, 0)
   assert.equal(store.bytes(expense.key), undefined)
   assert.equal(next.view.drawer.session.expected_cents, 475000)
+})
+
+test('a bill photo survives an offline restart and uploads as JPEG without its preview', async () => {
+  const expense = cost('bank')
+  expense.payload.evidence = auth + '/' + expense.key
+  const photo = {
+    bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer,
+    type: 'image/jpeg',
+    name: 'Bill photo.jpg',
+    preview: 'data:image/jpeg;base64,/9j/2Q==',
+  }
+  const { work, reopen, store, client } = expenseFixture()
+  await work.submit(expense, photo)
+  const next = reopen()
+  assert.equal(next.state.queue[0].mime, 'image/jpeg')
+  assert.ok(!JSON.stringify(next.state).includes(photo.preview))
+  const uploads = []
+  client.storage = {
+    from: (bucket) => ({
+      upload: async (path, data, options) => {
+        uploads.push({ bucket, path, data, options })
+        return { error: null }
+      },
+    }),
+  }
+  next.connect(true)
+  await next.sync()
+  assert.deepEqual(uploads, [
+    {
+      bucket: 'receipts',
+      path: expense.payload.evidence,
+      data: photo.bytes,
+      options: { contentType: 'image/jpeg' },
+    },
+  ])
+  assert.equal(next.state.queue.length, 0)
+  assert.equal(next.view.costs[0].evidence, expense.payload.evidence)
+  assert.equal(store.bytes(expense.key), undefined)
 })
