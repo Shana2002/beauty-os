@@ -110,12 +110,18 @@ export function intent(input, cfg) {
       owner: z.email().max(254).toLowerCase(),
       host: z.string(),
       projectRef: projectRef.optional(),
+      supabaseUrl: z.string().optional(),
+      publishableKey: shopConfig.shape.publishableKey.optional(),
     })
     .parse(input)
   if (
     info.environment !== cfg.stage ||
     info.host !== info.slug + '.' + cfg.base ||
-    (info.action === 'adopt') !== !!info.projectRef
+    (info.action === 'adopt') !== !!info.projectRef ||
+    ((info.supabaseUrl !== undefined || info.publishableKey !== undefined) &&
+      (info.action !== 'adopt' ||
+        !info.publishableKey ||
+        info.supabaseUrl !== 'https://' + info.projectRef + '.supabase.co'))
   )
     throw Error('Invalid request')
   if (info.projectRef === originalDevelopmentRef && cfg.stage !== 'development' && !cfg.local)
