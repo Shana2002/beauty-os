@@ -118,7 +118,9 @@ export function intent(input, cfg) {
     info.environment !== cfg.stage ||
     info.host !== info.slug + '.' + cfg.base ||
     (info.action !== 'create') !== !!info.projectRef ||
-    ((info.action === 'fresh' || info.supabaseUrl !== undefined || info.publishableKey !== undefined) &&
+    ((info.action === 'fresh' ||
+      info.supabaseUrl !== undefined ||
+      info.publishableKey !== undefined) &&
       (info.action === 'create' ||
         !info.publishableKey ||
         info.supabaseUrl !== 'https://' + info.projectRef + '.supabase.co'))
