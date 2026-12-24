@@ -178,7 +178,33 @@ async function main() {
     }
   })
 }
-main().catch(() => {
+main().catch((error) => {
+  // Never log a stack, remote response, user input or environment value.
+  const safe = new Set([
+    'Not enabled',
+    'Environment mismatch',
+    'Unexpected commit',
+    'Explicit opt-in required',
+    'Missing SUPABASE_ORG',
+    'Missing SUPABASE_ACCESS_TOKEN',
+    'Missing OPS_REDIS_URL',
+    'Missing OPS_REDIS_TOKEN',
+    'Invalid operations store',
+    'Store unavailable',
+    'Store rejected operation',
+    'Worker busy',
+    'Release gate',
+    'Lost lock',
+    'git failed',
+    'fetch failed',
+    'Shop setup stopped at project',
+    'Shop setup stopped at schema',
+    'Shop setup stopped at services',
+    'Shop setup stopped at access',
+    'Shop setup stopped at invite',
+    'Shop setup stopped at publish',
+  ])
+  if (safe.has(error?.message)) console.error('Worker check:', error.message)
   console.error(
     'Stopped. Check the environment, operator credentials, approvals and protected job status. No automatic rollback of shop data.',
   )
