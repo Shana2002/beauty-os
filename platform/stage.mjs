@@ -24,6 +24,22 @@ export function stageAccounts(rows, env) {
     throw Error('Use matching synthetic email and distinct passwords')
   return { rows, accounts }
 }
+
+async function foreignSessionDenied(path, response) {
+  if (response.status === 401 || response.status === 403) return true
+  if (path !== 'storage/v1/object/list/receipts' || response.status !== 400) return false
+
+  // Storage can wrap an authorization failure in an HTTP 400 response.
+  const body = await response.json().catch(() => null)
+  if (!body || Array.isArray(body) || typeof body !== 'object') return false
+  if (body.statusCode !== 403 && body.statusCode !== '403') return false
+  if ('data' in body || 'objects' in body || 'items' in body) return false
+  if (body.code != null && body.code !== 'AccessDenied') return false
+  return (
+    body.error === 'Unauthorized' || body.error === 'AccessDenied' || body.code === 'AccessDenied'
+  )
+}
+
 export async function stageTest(targets, env) {
   const { rows, accounts } = stageAccounts(targets, env)
   const clients = rows.map(({ config }) => connect(config))
@@ -40,8 +56,31 @@ export async function stageTest(targets, env) {
       if (error) throw Error('Synthetic RPC failed')
       return data
     }
-    const before = await rpc(1, 'catalog_snapshot')
+    // Verify both projects reject foreign sessions before recording either sale.
     for (const [i, { config }] of rows.entries()) {
+      const token = (await clients[1 - i].auth.getSession()).data.session.access_token
+      for (const [path, method, body] of [
+        ['rest/v1/rpc/my_access', 'POST', {}],
+        ['rest/v1/calendar_revision', 'GET'],
+        ['storage/v1/object/list/receipts', 'POST', { prefix: '' }],
+        ['functions/v1/invite-employee', 'POST', { employee: randomUUID() }],
+      ]) {
+        const res = await fetch(config.supabaseUrl + '/' + path, {
+          method,
+          headers: {
+            apikey: config.publishableKey,
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+          redirect: 'error',
+          signal: AbortSignal.timeout(15000),
+        })
+        if (!(await foreignSessionDenied(path, res))) throw Error('Foreign session gate')
+      }
+    }
+    const before = await rpc(1, 'catalog_snapshot')
+    for (const i of rows.keys()) {
       const catalog = await rpc(i, 'catalog_snapshot')
       const product = catalog.items.find((p) => p.code === 'STAGE-OIL' && p.active && p.units > 0)
       const cash = await rpc(i, 'drawer_status')
@@ -81,26 +120,6 @@ export async function stageTest(targets, env) {
         JSON.stringify((await rpc(1, 'catalog_snapshot')).items) !== JSON.stringify(before.items)
       )
         throw Error('Stock crossed projects')
-      const token = (await clients[1 - i].auth.getSession()).data.session.access_token
-      for (const [path, method, body] of [
-        ['rest/v1/rpc/my_access', 'POST', {}],
-        ['rest/v1/calendar_revision', 'GET'],
-        ['storage/v1/object/list/receipts', 'POST', { prefix: '' }],
-        ['functions/v1/invite-employee', 'POST', { employee: randomUUID() }],
-      ]) {
-        const res = await fetch(config.supabaseUrl + '/' + path, {
-          method,
-          headers: {
-            apikey: config.publishableKey,
-            Authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          redirect: 'error',
-          signal: AbortSignal.timeout(15000),
-        })
-        if (![401, 403].includes(res.status)) throw Error('Foreign session gate')
-      }
     }
   } finally {
     await Promise.allSettled(clients.map((c) => c.auth.signOut({ scope: 'local' })))
