@@ -82,6 +82,13 @@ jobs:
     needs: checks
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.outputs.stage != 'skip'
     uses: ./.github/workflows/deploy.yaml
+    secrets:
+      OPS_REDIS_URL: ${{ secrets.OPS_REDIS_URL }}
+      OPS_REDIS_TOKEN: ${{ secrets.OPS_REDIS_TOKEN }}
+      GLOBAL_CONFIG_WRITE_TOKEN: ${{ secrets.GLOBAL_CONFIG_WRITE_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      SHOP_MIGRATION_CREDENTIALS: ${{ secrets.SHOP_MIGRATION_CREDENTIALS }}
+      STAGING_ACCOUNTS: ${{ secrets.STAGING_ACCOUNTS }}
     with:
       stage: staging
       task: ${{ needs.checks.outputs.stage }}
