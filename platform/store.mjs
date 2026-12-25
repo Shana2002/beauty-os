@@ -108,7 +108,7 @@ export function reserve(state, info) {
 export function status(state) {
   return {
     shops: state.shops.map(
-      ({ host, config, status, schema, lastRelease, capabilities, pendingBrand }) => ({
+      ({ host, config, status, schema, region, lastRelease, capabilities, pendingBrand }) => ({
         displayName: config.displayName,
         branding: config.branding,
         version: config.configVersion,
@@ -118,6 +118,7 @@ export function status(state) {
         shopId: config.shopId,
         projectRef: config.projectRef,
         schema,
+        region: region ?? state.jobs.find((j) => j.shopId === config.shopId)?.info.region,
         lastRelease,
         status,
         capabilities,
@@ -135,6 +136,18 @@ export function status(state) {
       step,
       failed,
     })),
-    releases: Object.values(state.releases).slice(-5),
+    releases: Object.values(state.releases)
+      .sort((a, b) => (a.attemptAt ?? '').localeCompare(b.attemptAt ?? ''))
+      .slice(-5),
+    preview: state.preview,
+    migrationRequest:
+      state.migrationRequest && Date.parse(state.migrationRequest.expiresAt) > Date.now()
+        ? { action: state.migrationRequest.action, expiresAt: state.migrationRequest.expiresAt }
+        : undefined,
+    lastDeployment: Object.values(state.releases)
+      .filter((r) => r.phase === 'complete' && r.completedAt)
+      .map((r) => r.completedAt)
+      .sort()
+      .at(-1),
   }
 }

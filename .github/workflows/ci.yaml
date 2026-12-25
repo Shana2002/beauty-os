@@ -5,16 +5,34 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [preview, database, retry, release]
+        default: preview
+        required: true
+      stage:
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      request_id:
+        description: Optional operator queue ID
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   checks:
+    outputs:
+      stage: ${{ steps.scope.outputs.stage }}
+      production: ${{ steps.scope.outputs.production }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -23,6 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -30,6 +49,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - id: scope
+        name: Classify the trusted push and check immutable migration history
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          MODE: ${{ inputs.mode }}
+          STAGE: ${{ inputs.stage }}
+          BEAUTYOS_RELEASE_BRANCH: ${{ vars.BEAUTYOS_RELEASE_BRANCH }}
+          BEAUTYOS_RELEASES: ${{ vars.BEAUTYOS_RELEASES }}
+          BEAUTYOS_DATABASE_RELEASES: ${{ vars.BEAUTYOS_DATABASE_RELEASES }}
+        run: node scripts/check-release.mjs
+      - run: node platform/migrations.mjs
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -37,24 +67,35 @@ jobs:
         run: |
           export PG_BIN="$(pg_config --bindir)"
           test -x "$PG_BIN/initdb"
+          npm install --prefix "$RUNNER_TEMP/db-test" --no-audit --no-fund supabase@3.6.0
+          export TEST_SUPABASE_CLI="$RUNNER_TEMP/db-test/node_modules/.bin/supabase"
           pnpm test:db
       - name: Build admin portal
+        if: steps.scope.outputs.build == 'true'
         run: pnpm build
-      - run: pnpm build:mobile
-      - run: pnpm scan
+      - if: steps.scope.outputs.build == 'true'
+        run: pnpm build:mobile
+      - if: steps.scope.outputs.build == 'true'
+        run: pnpm scan
 
   stage:
     needs: checks
-    if: github.event_name != 'pull_request' && (vars.BEAUTYOS_RELEASES == 'staging' || vars.BEAUTYOS_RELEASES == 'enabled') && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH
+    if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.outputs.stage != 'skip'
     uses: ./.github/workflows/deploy.yaml
     with:
       stage: staging
-      task: release
+      task: ${{ needs.checks.outputs.stage }}
+      request_id: ${{ inputs.request_id || '' }}
 
   production:
-    needs: stage
-    if: vars.BEAUTYOS_RELEASES == 'enabled'
+    needs: [checks, stage]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref_type == 'branch' &&
+      github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.result == 'success' &&
+      needs.checks.outputs.production != 'skip' &&
+      (needs.stage.result == 'success' || (needs.stage.result == 'skipped' && needs.checks.outputs.production == 'preview'))
     uses: ./.github/workflows/deploy.yaml
     with:
       stage: production
-      task: release
+      task: ${{ needs.checks.outputs.production }}
+      request_id: ${{ inputs.request_id || '' }}

@@ -1,3 +1,4 @@
+import { enqueue, dispatch } from './queue.mjs'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import QRCode from 'qrcode'
 import { requestBrand, publishBrand } from './branding.mjs'
@@ -73,6 +74,13 @@ export function service(env, source) {
           headers.origin !== (cfg.local ? 'http://admin.localhost:5173' : 'https://' + host)
         )
           return reject(403)
+        if (body?.migration) {
+          if (!['staging', 'production'].includes(cfg.stage)) return reject(403)
+          const request = await ops.exclusive(async (state) => enqueue(state, body))
+          if (!request) return reject(409)
+          const dispatched = await dispatch(env, request)
+          return { status: 202, data: { queued: true, dispatched } }
+        }
         if (body?.activation) {
           const shop = (await ops.read()).shops.find((r) => r.config.shopId === body.activation)
           if (!shop || shop.status !== 'active') return reject(404)
