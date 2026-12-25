@@ -1,5 +1,7 @@
 # CI, Vercel and Android builds
 
+Use the [multi-account migration guide](multi-account-database-migrations.md) for the current protected worker, per-project secrets, deployment gates and [Sinhala setup](multi-account-database-migrations-si.md).
+
 Follow the [shop rollout and recovery guide](shops.md) before any production deployment. The [CI workflow](../.github/workflows/ci.yaml) uses a protected coordinator. Keep the Vercel Git integration disabled for production. Every shop resolves its project at runtime.
 
 ## Android development updates
