@@ -18,7 +18,7 @@ BeautyOS manages appointments, checkout, stock and daily cash reconciliation for
 | [Android staff app](apps/staff) · Expo and React Native | Book visits, take payments, record expenses and submit drawer counts on a phone or tablet.             |
 | [Admin portal](apps/admin) · React and Vite             | Manage employees, prices and stock, verify transfers, issue refunds, close drawers and export reports. |
 | [Shared package](packages/shared) · TypeScript          | Validate data and share checkout, scheduling, cash and reporting logic between clients.                |
-| [Supabase backend](supabase)                            | Enforce access, store transactions and private receipts, and send employee invitations.                |
+| [Supabase backend](supabase)                            | Enforce access, store transactions and private receipts, and email invitations and password resets.    |
 
 ## Install the Android app
 
@@ -55,6 +55,10 @@ Use Node 24 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile`, then `pnpm a
 3. In Studio, choose **Authentication → Users → Invite user** and invite the reserved address. Open the link in the local email inbox on the admin computer. Set a password of at least 12 characters, scan the setup QR code with an authenticator app and verify the code to finish administrator sign-in.
 4. In the portal, choose **Employees → Invite employee**. Choose **Staff** and enter the employee’s email. For a scheduling-only profile, choose **No login**.
 5. Open the staff invitation in the local inbox and set the password on the portal’s `/welcome` page. Staff sign in on Android. Administrators sign in on the web with MFA.
+
+### Help a staff member reset their password
+
+In **Employees**, open an active staff profile with a linked login. Under **Staff access**, check the email address and select **Send password reset email**. The employee follows the link, sets a new password of at least 12 characters and signs in on Android. Sending the email does not save profile edits or change the current password.
 
 ## Builds and releases
 
@@ -198,7 +202,7 @@ Database tests need PostgreSQL binaries on PATH or `PG_BIN` set to their directo
 
 - Confirm a public registration fails. Verify a password-only admin session cannot call `owner_summary` or `owner_report` until TOTP verification.
 - Invite a staff member, accept the email and sign in on Android. Confirm staff cannot call `owner_summary`, `owner_report`, `save_employee` or `invite_target`. Check that scheduling-only employees have no login.
-- Send a password reset email from Supabase Auth to a test account. Open the link at the portal root or `/welcome`, verify the existing authenticator if prompted, and save a new password. Confirm the portal returns to sign-in, the new password works, and reopening the used link shows an error.
+- Use **Send password reset email** for a linked staff test account. Check that the action is hidden for inactive, unlinked, scheduling-only and administrator profiles. Open the link at the portal root or `/welcome`, verify the existing authenticator if prompted, and save a new password. Confirm the portal returns to sign-in, the new password works on Android, and reopening the used link shows an error.
 - Switch accounts and confirm the previous user's details disappear. Both signed-in admins and staff should be logged out after 12 hours of inactivity. Unfinished admin verification, invitation setup and password resets time out after five minutes of inactivity. Background the staff app and confirm it rechecks access on return.
 - Deactivate the staff profile while signed in. The existing session must lose database and receipt access. Re-enable the employee and require a fresh login. Earlier references must remain intact.
 - Save an employee twice with the same request key and identical input. Confirm one record and one creation event. Repeat with changed input and confirm rejection.

@@ -56,6 +56,7 @@ set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002","session_i
 do $$ begin
  assert public.my_access()->>'name'='Anu';
  begin perform public.owner_summary(); raise exception 'staff read report'; exception when insufficient_privilege then null; end;
+ begin perform public.list_employees(); raise exception 'staff read password reset roster'; exception when insufficient_privilege then null; end;
  begin perform public.invite_target(gen_random_uuid()); raise exception 'staff invited'; exception when insufficient_privilege then null; end;
  begin perform public.save_employee(gen_random_uuid(),'{"role":"admin"}'); raise exception 'staff elevated'; exception when insufficient_privilege then null; end;
  begin update salon.staff_accounts set role='admin'; raise exception 'direct write'; exception when insufficient_privilege then null; end;

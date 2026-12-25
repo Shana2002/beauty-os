@@ -8,7 +8,7 @@ import {
   timeLabel,
   connect,
 } from '../packages/shared/src/index.ts'
-import { invite } from '../supabase/functions/invite-employee/handler.ts'
+import { employeeEmail } from '../supabase/functions/invite-employee/handler.ts'
 
 const id = '00000000-0000-4000-8000-000000000002'
 const employee = {
@@ -69,32 +69,50 @@ test('sign-in uses the live role and handles MFA and deactivation', async () => 
     }),
   )
 })
-test('only the caller-authorized destination can receive an invitation', async () => {
-  const origin = 'https://salon.example'
+const origin = 'https://salon.example'
+function emailService(roster = []) {
   const sent = []
   const service = {
-    async target(token, employeeId) {
-      assert.equal(employeeId, id)
-      return token === 'admin-mfa' ? employee.email : null
+    caller(token) {
+      return {
+        auth: {
+          getUser: async () => ({ data: { user: token === 'invalid' ? null : { id } } }),
+          async resetPasswordForEmail(email, { redirectTo }) {
+            sent.push(['reset', email, redirectTo])
+            return { error: service.resetError }
+          },
+        },
+        async rpc(name, args) {
+          if (token !== 'admin-mfa') return { error: { code: '42501' } }
+          if (name === 'list_employees') return { data: roster, error: service.rosterError }
+          assert.equal(name, 'invite_target')
+          assert.deepEqual(args, { employee: id })
+          return { data: employee.email }
+        },
+      }
     },
-    async send(...args) {
-      sent.push(args)
+    async invite(...args) {
+      sent.push(['invite', ...args])
       return true
     },
   }
   async function call(token, body, site = origin) {
-    return (
-      await invite(
-        new Request(origin, {
-          method: 'POST',
-          headers: { origin: site, authorization: 'Bearer ' + token },
-          body: JSON.stringify(body),
-        }),
-        origin,
-        service,
-      )
-    ).status
+    const response = await employeeEmail(
+      new Request(origin, {
+        method: 'POST',
+        headers: { origin: site, authorization: 'Bearer ' + token },
+        body: JSON.stringify(body),
+      }),
+      origin,
+      service,
+    )
+    assert.deepEqual(await response.json(), { sent: response.ok })
+    return response.status
   }
+  return { service, sent, call }
+}
+test('only the caller-authorized destination can receive an invitation', async () => {
+  const { sent, call } = emailService()
   assert.equal(await call('', { employee: id }), 401)
   assert.equal(await call('staff', { employee: id }), 403)
   assert.equal(await call('admin-mfa', { employee: 'oops' }), 400)
@@ -103,5 +121,55 @@ test('only the caller-authorized destination can receive an invitation', async (
     await call('admin-mfa', { employee: id, email: 'other@example.test', role: 'admin' }),
     200,
   )
-  assert.deepEqual(sent, [[employee.email, origin + '/welcome']])
+  assert.deepEqual(sent, [['invite', employee.email, origin + '/welcome']])
+})
+
+const reset = { action: 'reset-password', employee: id }
+const linked = { ...employee, id, linked: true }
+test('a verified administrator can send a staff reset only to the live profile and shop', async () => {
+  const { sent, call } = emailService([linked])
+  for (const token of ['invalid', 'staff', 'admin']) assert.equal(await call(token, reset), 403)
+  assert.equal(await call('admin-mfa', reset, 'https://other.example'), 403)
+  assert.equal(await call('admin-mfa', { ...reset, action: 'unknown' }), 400)
+  assert.equal(
+    await call('admin-mfa', {
+      ...reset,
+      email: 'other@example.test',
+      redirectTo: 'https://other.example',
+    }),
+    200,
+  )
+  assert.deepEqual(sent, [['reset', employee.email, origin + '/welcome']])
+})
+
+test('password resets reject missing, inactive, unlinked and non-staff accounts', async () => {
+  for (const changes of [
+    { id: 'other' },
+    { active: false },
+    { linked: false },
+    { linked: 'false' },
+    { role: 'admin' },
+    { role: 'none', email: null },
+    { email: null },
+  ]) {
+    const { sent, call } = emailService([{ ...linked, ...changes }])
+    assert.equal(await call('admin-mfa', { ...reset, ...linked }), 403)
+    assert.deepEqual(sent, [])
+  }
+})
+
+test('failed and rate-limited reset requests never report success or send invitations', async () => {
+  const { service, sent, call } = emailService([linked])
+  service.rosterError = { code: '08006' }
+  assert.equal(await call('admin-mfa', reset), 502)
+  assert.deepEqual(sent, [])
+  service.rosterError = null
+  service.resetError = { status: 429 }
+  assert.equal(await call('admin-mfa', reset), 429)
+  service.resetError = { status: 500 }
+  assert.equal(await call('admin-mfa', reset), 502)
+  assert.deepEqual(
+    sent.map(([action]) => action),
+    ['reset', 'reset'],
+  )
 })
