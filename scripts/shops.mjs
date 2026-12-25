@@ -18,6 +18,53 @@ import { claim } from '../platform/queue.mjs'
 import { immutable, manifest } from '../platform/migrations.mjs'
 import { stageTest, stageAccounts } from '../platform/stage.mjs'
 
+// Resume only the known staging checkout failure after a new, zero-change preview.
+// The release ID, database plan, migration manifest and original history remain pinned.
+function stagingCheckoutRetry(state, cfg, env, action, head) {
+  const failed = '69ab150938ab8d4fc242d6bfa690a90b47fe1c1b'
+  const prior = state.releases['database-' + failed]
+  if (
+    action !== 'retry' ||
+    cfg.stage !== 'staging' ||
+    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+    head === failed ||
+    prior?.phase !== 'failed' ||
+    prior.failedAt !== 'publishing' ||
+    prior.environment !== 'staging' ||
+    prior.commit !== failed ||
+    prior.staged ||
+    !prior.databaseOnly
+  )
+    return head
+  const preview = state.preview
+  const targets = Object.values(prior.targets)
+  const allowed = ['platform/stage.mjs', 'scripts/shops.mjs']
+  if (
+    !prior.publicationStarted ||
+    prior.target !== latest ||
+    preview?.commit !== head ||
+    preview.environment !== 'staging' ||
+    preview.phase !== 'previewed' ||
+    preview.target !== latest ||
+    JSON.stringify(prior.plan) !== JSON.stringify(preview.plan) ||
+    changedFiles(failed, head).some((path) => !allowed.includes(path)) ||
+    targets.length !== 2 ||
+    targets.some((result) => {
+      const check = preview.targets[result.projectRef]
+      return (
+        result.status !== 'passed' ||
+        result.schema !== latest ||
+        result.started ||
+        check?.status !== 'ready' ||
+        check.current !== latest ||
+        check.pending?.length !== 0
+      )
+    })
+  )
+    throw Error('Release gate')
+  return failed
+}
+
 const out = (value) => console.log(JSON.stringify(value, null, 2))
 async function main() {
   const [action, ...args] = process.argv.slice(2)
@@ -189,7 +236,8 @@ async function main() {
     }
     if (!['staging', 'production'].includes(cfg.stage)) throw Error('Release target')
     const preview = action === 'preview'
-    const retry = claim(state, action, commit, env.REQUEST_ID)
+    const revision = stagingCheckoutRetry(state, cfg, env, action, commit)
+    const retry = claim(state, action, revision, env.REQUEST_ID)
     const databaseOnly = action === 'database' || !!retry?.databaseOnly
     const enabled = (value) =>
       value === 'enabled' || (cfg.stage === 'staging' && value === 'staging')
@@ -199,7 +247,7 @@ async function main() {
       !(databaseOnly && enabled(env.BEAUTYOS_DATABASE_RELEASES))
     )
       throw Error('Not enabled')
-    const id = databaseOnly ? 'database-' + commit : commit
+    const id = databaseOnly ? 'database-' + revision : revision
     if (!preview) assertReleaseAvailable(state, id)
     const base = state.lastRelease
     const dbBase = state.lastDatabaseRelease ?? base
@@ -219,13 +267,19 @@ async function main() {
       return out({ publish: 'skipped' })
     }
     const providersForRelease = { ...p, ...delivery(env, cfg) }
+    if (revision !== commit) {
+      retry.verificationCommit = commit
+      providersForRelease.migrate = async () => {
+        throw Error('Release gate')
+      }
+    }
     if (cfg.stage === 'staging') {
       providersForRelease.stageAccounts = (rows) => stageAccounts(rows, env)
       providersForRelease.stageTest = (rows) => stageTest(rows, env)
     }
     try {
       const report = await coordinate(state, providersForRelease, cfg, save, {
-        commit,
+        commit: revision,
         changes,
         canary: env.CANARY_REF,
         concurrency: env.MIGRATION_BATCH_SIZE,
@@ -233,6 +287,10 @@ async function main() {
         preview,
         runPath: workflowRun(env),
       })
+      if (revision !== commit && report.phase === 'complete' && report.staged) {
+        state.lastDatabaseRelease = commit
+        await save()
+      }
       out({ release: report.id, phase: report.phase })
     } finally {
       if (env.GITHUB_STEP_SUMMARY)
