@@ -49,9 +49,13 @@ test('production validates server routing and rejects legacy public keys, previe
 test('both Vercel project roots check production settings and serve password links', () => {
   for (const root of ['.', 'apps/admin']) {
     const config = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'))
-    const check = config.buildCommand.match(/^node (\S+) && pnpm build$/)
-    assert.ok(check)
-    assert.equal(resolve(root, check[1]), resolve('scripts/check-production.mjs'))
+    const expected =
+      root === '.'
+        ? 'bash -c \'unset "${!VITE_VERCEL_@}" && node scripts/check-production.mjs && pnpm build\''
+        : 'node ../../scripts/check-production.mjs && pnpm build'
+    assert.equal(config.buildCommand, expected)
+    if (root === '.')
+      assert.equal(config.functions['api/**/*.js'].includeFiles, 'packages/shared/src/**/*.ts')
     assert.equal(resolve(root, config.outputDirectory), resolve('apps/admin/dist'))
     assert.equal(config.git.deploymentEnabled, false)
     assert.deepEqual(config.rewrites, [{ source: '/welcome', destination: '/index.html' }])
