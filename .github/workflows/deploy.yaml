@@ -54,7 +54,13 @@ permissions:
 
 jobs:
   worker:
-    if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && (inputs.stage == 'production' || inputs.stage == 'staging') && contains(fromJSON('["release","database","retry","worker","preview","attest"]'), inputs.task)
+    if: >-
+      github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH &&
+      (inputs.stage == 'production' || inputs.stage == 'staging') &&
+      ((inputs.task == 'worker' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') &&
+        (vars.BEAUTYOS_ONBOARDING == 'enabled' || (vars.BEAUTYOS_ONBOARDING == 'staging' && inputs.stage == 'staging'))) ||
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        contains(fromJSON('["release","database","retry","preview","attest"]'), inputs.task)))
     environment: ${{ inputs.stage }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -90,7 +96,7 @@ jobs:
           MIGRATION_BATCH_SIZE: ${{ vars.MIGRATION_BATCH_SIZE }}
           SHOP_MIGRATION_CREDENTIALS: ${{ inputs.task != 'worker' && inputs.task != 'attest' && secrets.SHOP_MIGRATION_CREDENTIALS || '' }}
           SHOP_ONBOARDING_CREDENTIALS: ${{ inputs.task == 'worker' && secrets.SHOP_ONBOARDING_CREDENTIALS || '' }}
-          MIGRATION_APPROVALS: ${{ secrets.MIGRATION_APPROVALS }}
+          MIGRATION_APPROVALS: ${{ inputs.task != 'preview' && inputs.task != 'attest' && secrets.MIGRATION_APPROVALS || '' }}
           BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
           FRESH_SCHEMA_APPROVAL: ${{ vars.FRESH_SCHEMA_APPROVAL }}
           SHOP_ENV: ${{ inputs.stage }}
@@ -108,17 +114,17 @@ jobs:
           SHOP_DATABASE_PASSWORDS: ${{ inputs.task == 'worker' && secrets.SHOP_DATABASE_PASSWORDS || '' }}
           SUPABASE_ACCESS_TOKEN: ${{ inputs.task == 'worker' && secrets.SUPABASE_ACCESS_TOKEN || '' }}
           ADOPTION_APPROVALS: ${{ inputs.task == 'worker' && secrets.ADOPTION_APPROVALS || '' }}
-          RECOVERY_APPROVALS: ${{ secrets.RECOVERY_APPROVALS }}
+          RECOVERY_APPROVALS: ${{ inputs.task != 'worker' && inputs.task != 'preview' && inputs.task != 'attest' && secrets.RECOVERY_APPROVALS || '' }}
           GLOBAL_CONFIG_ID: ${{ vars.GLOBAL_CONFIG_ID }}
-          GLOBAL_CONFIG_WRITE_TOKEN: ${{ secrets.GLOBAL_CONFIG_WRITE_TOKEN }}
-          VERCEL_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && secrets.VERCEL_TOKEN || '' }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ (inputs.task == 'release' || inputs.task == 'retry') && secrets.VERCEL_PROJECT_ID || '' }}
-          EXPO_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && secrets.EXPO_TOKEN || '' }}
+          GLOBAL_CONFIG_WRITE_TOKEN: ${{ inputs.task != 'attest' && secrets.GLOBAL_CONFIG_WRITE_TOKEN || '' }}
+          VERCEL_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.VERCEL_TOKEN || '' }}
+          VERCEL_ORG_ID: ${{ inputs.task != 'attest' && secrets.VERCEL_ORG_ID || '' }}
+          VERCEL_PROJECT_ID: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.VERCEL_PROJECT_ID || '' }}
+          EXPO_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.EXPO_TOKEN || '' }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           BEAUTYOS_IOS_BUNDLE_ID: ${{ vars.BEAUTYOS_IOS_BUNDLE_ID }}
           INSTALLED_ANDROID_RUNTIME: ${{ vars.INSTALLED_ANDROID_RUNTIME }}
           INSTALLED_IOS_RUNTIME: ${{ vars.INSTALLED_IOS_RUNTIME }}
-          MOBILE_RECOVERY: ${{ (inputs.task == 'release' || inputs.task == 'retry') && secrets.MOBILE_RECOVERY || '' }}
+          MOBILE_RECOVERY: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.MOBILE_RECOVERY || '' }}
           STAGING_ACCOUNTS: ${{ inputs.stage == 'staging' && (inputs.task == 'release' || inputs.task == 'database' || inputs.task == 'retry') && secrets.STAGING_ACCOUNTS || '' }}
         run: node scripts/shops.mjs "$TASK" --apply

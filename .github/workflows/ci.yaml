@@ -52,7 +52,7 @@ jobs:
       - id: scope
         name: Classify the trusted push and check immutable migration history
         env:
-          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
           MODE: ${{ inputs.mode }}
           STAGE: ${{ inputs.stage }}
           BEAUTYOS_RELEASE_BRANCH: ${{ vars.BEAUTYOS_RELEASE_BRANCH }}
@@ -80,7 +80,7 @@ jobs:
 
   stage:
     needs: checks
-    if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.outputs.stage != 'skip'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.outputs.stage != 'skip'
     uses: ./.github/workflows/deploy.yaml
     with:
       stage: staging
@@ -90,7 +90,7 @@ jobs:
   production:
     needs: [checks, stage]
     if: >-
-      !cancelled() && github.event_name != 'pull_request' && github.ref_type == 'branch' &&
+      !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' &&
       github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && needs.checks.result == 'success' &&
       needs.checks.outputs.production != 'skip' &&
       (needs.stage.result == 'success' || (needs.stage.result == 'skipped' && needs.checks.outputs.production == 'preview'))
