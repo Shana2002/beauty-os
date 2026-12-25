@@ -7,6 +7,7 @@ import {
   ContactRound,
   LayoutGrid,
   LogOut,
+  Mail,
   MapPin,
   Plus,
   ReceiptText,
@@ -271,11 +272,36 @@ function Editor({
       active: true,
     },
   )
-  const [busy, wait] = useState(false)
+  const [saving, wait] = useState(false)
+  const [reset, setReset] = useState<'idle' | 'sending' | 'sent' | 'limited' | 'denied' | 'failed'>(
+    'idle',
+  )
+  const busy = saving || reset === 'sending'
   const [error, report] = useState('')
   const attempt = useRef({ json: '', key: '' })
   const own = me.id === employee?.id
   const inviting = draft.active && draft.role !== 'none' && !employee?.linked
+  const canReset =
+    employee?.active &&
+    employee.linked &&
+    employee.role === 'staff' &&
+    employee.email &&
+    draft.active &&
+    draft.role === 'staff'
+  async function sendReset() {
+    if (!canReset || busy || reset === 'sent') return
+    setReset('sending')
+    try {
+      const { data, error, response } = await client.functions.invoke('invite-employee', {
+        body: { employee: employee.id, action: 'reset-password' },
+      })
+      if (response?.status === 429) return setReset('limited')
+      if (response?.status === 403) return setReset('denied')
+      setReset(!error && data?.sent === true ? 'sent' : 'failed')
+    } catch {
+      setReset('failed')
+    }
+  }
   async function save(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -411,7 +437,7 @@ function Editor({
           )}
           {error && <p role="alert">{error}</p>}
           <button className="primary" disabled={busy}>
-            {busy ? 'Saving…' : inviting ? 'Send invitation' : 'Save changes'}
+            {saving ? 'Saving…' : inviting ? 'Send invitation' : 'Save changes'}
           </button>
         </form>
         <section className="panel">
@@ -441,6 +467,34 @@ function Editor({
                   ? 'Administrators must verify sign-in with an authenticator app.'
                   : 'Only administrators can verify transfers, close the drawer and manage employees.'}
           </p>
+          {canReset && (
+            <div className="staff-reset">
+              <h2>Password reset</h2>
+              <p>
+                Send a link to <strong>{employee.email}</strong> so they can choose a new password.
+              </p>
+              <button type="button" onClick={sendReset} disabled={busy || reset === 'sent'}>
+                <Mail size={17} />
+                {reset === 'sending' ? 'Sending…' : 'Send password reset email'}
+              </button>
+              {reset === 'sent' && (
+                <p role="status">
+                  Reset email requested. Ask them to check their inbox and spam folder.
+                </p>
+              )}
+              {reset === 'limited' && (
+                <p role="alert">Too many requests. Wait a minute and try again.</p>
+              )}
+              {reset === 'denied' && (
+                <p role="alert">Access changed. Reopen the profile and check staff access.</p>
+              )}
+              {reset === 'failed' && (
+                <p role="alert">
+                  Could not confirm the reset email. Check your connection and try again.
+                </p>
+              )}
+            </div>
+          )}
         </section>
       </div>
     </>

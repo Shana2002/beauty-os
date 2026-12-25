@@ -7,6 +7,7 @@ do $$ begin
  assert not exists(select from storage.objects);
  assert not exists(select from public.calendar_revision);
  begin perform public.owner_summary(); assert false; exception when insufficient_privilege then null; end;
+ begin perform public.list_employees(); assert false; exception when insufficient_privilege then null; end;
  begin perform public.invite_target(gen_random_uuid()); assert false; exception when insufficient_privilege then null; end;
  begin insert into storage.objects values('receipts',auth.uid()::text||'/cross'); assert false; exception when insufficient_privilege then null; end;
  begin perform public.catalog_snapshot(); assert false; exception when insufficient_privilege then null; end;
