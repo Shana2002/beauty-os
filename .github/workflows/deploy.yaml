@@ -2,6 +2,24 @@ name: Protected BeautyOS worker
 on:
   workflow_call:
     secrets:
+      SHOP_MIGRATION_CREDENTIALS:
+        required: false
+      SHOP_ONBOARDING_CREDENTIALS:
+        required: false
+      MIGRATION_APPROVALS:
+        required: false
+      RECOVERY_APPROVALS:
+        required: false
+      VERCEL_TOKEN:
+        required: false
+      VERCEL_PROJECT_ID:
+        required: false
+      EXPO_TOKEN:
+        required: false
+      MOBILE_RECOVERY:
+        required: false
+      STAGING_ACCOUNTS:
+        required: false
       SUPABASE_ACCESS_TOKEN:
         required: false
       OPS_REDIS_URL:
@@ -21,6 +39,9 @@ on:
       VERCEL_ORG_ID:
         required: false
     inputs:
+      request_id:
+        type: string
+        required: false
       stage:
         type: string
         required: true
@@ -33,13 +54,19 @@ permissions:
 
 jobs:
   worker:
-    if: github.event_name != 'pull_request' && github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH && (inputs.stage == 'production' || inputs.stage == 'staging') && (inputs.task == 'release' || inputs.task == 'worker')
+    if: >-
+      github.ref_type == 'branch' && github.ref_name == vars.BEAUTYOS_RELEASE_BRANCH &&
+      (inputs.stage == 'production' || inputs.stage == 'staging') &&
+      ((inputs.task == 'worker' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') &&
+        (vars.BEAUTYOS_ONBOARDING == 'enabled' || (vars.BEAUTYOS_ONBOARDING == 'staging' && inputs.stage == 'staging'))) ||
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        contains(fromJSON('["release","database","retry","preview","attest"]'), inputs.task)))
     environment: ${{ inputs.stage }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     concurrency:
-      group: beautyos-${{ inputs.stage }}-${{ inputs.task }}
-      cancel-in-progress: false
+      group: beautyos-${{ inputs.stage }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +80,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install pinned deployment tools outside the checkout
         run: |
-          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund supabase@3.6.0 vercel@69.1.0 eas-cli@28.5.0
+          tools=(supabase@3.6.0)
+          if [[ "${{ inputs.task }}" == release || "${{ inputs.task }}" == retry ]]; then
+            tools+=(vercel@69.1.0 eas-cli@28.5.0)
+          fi
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund "${tools[@]}"
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Run the guarded coordinator
         env:
           TASK: ${{ inputs.task }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          BEAUTYOS_RELEASE_BRANCH: ${{ vars.BEAUTYOS_RELEASE_BRANCH }}
+          BEAUTYOS_RELEASES: ${{ vars.BEAUTYOS_RELEASES }}
+          BEAUTYOS_DATABASE_RELEASES: ${{ vars.BEAUTYOS_DATABASE_RELEASES }}
+          MIGRATION_BATCH_SIZE: ${{ vars.MIGRATION_BATCH_SIZE }}
+          SHOP_MIGRATION_CREDENTIALS: ${{ inputs.task != 'worker' && inputs.task != 'attest' && secrets.SHOP_MIGRATION_CREDENTIALS || '' }}
+          SHOP_ONBOARDING_CREDENTIALS: ${{ inputs.task == 'worker' && secrets.SHOP_ONBOARDING_CREDENTIALS || '' }}
+          MIGRATION_APPROVALS: ${{ inputs.task != 'preview' && inputs.task != 'attest' && secrets.MIGRATION_APPROVALS || '' }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+          FRESH_SCHEMA_APPROVAL: ${{ vars.FRESH_SCHEMA_APPROVAL }}
           SHOP_ENV: ${{ inputs.stage }}
           CONFIRM_SHOP_ENV: ${{ vars.CONFIRM_SHOP_ENV }}
           BASE_DOMAIN: ${{ vars.BASE_DOMAIN }}
@@ -67,23 +108,23 @@ jobs:
           CANARY_REF: ${{ vars.CANARY_REF }}
           OPS_REDIS_URL: ${{ secrets.OPS_REDIS_URL }}
           OPS_REDIS_TOKEN: ${{ secrets.OPS_REDIS_TOKEN }}
-          SHOP_SMTP: ${{ secrets.SHOP_SMTP }}
+          SHOP_SMTP: ${{ inputs.task == 'worker' && secrets.SHOP_SMTP || '' }}
           STAGING_SMTP_CONFIG: ${{ vars.STAGING_SMTP_CONFIG }}
           STAGING_SMTP_PASSWORD: ${{ inputs.stage == 'staging' && inputs.task == 'worker' && secrets.STAGING_SMTP_PASSWORD || '' }}
-          SHOP_DATABASE_PASSWORDS: ${{ secrets.SHOP_DATABASE_PASSWORDS }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          ADOPTION_APPROVALS: ${{ secrets.ADOPTION_APPROVALS }}
-          RECOVERY_APPROVALS: ${{ secrets.RECOVERY_APPROVALS }}
+          SHOP_DATABASE_PASSWORDS: ${{ inputs.task == 'worker' && secrets.SHOP_DATABASE_PASSWORDS || '' }}
+          SUPABASE_ACCESS_TOKEN: ${{ inputs.task == 'worker' && secrets.SUPABASE_ACCESS_TOKEN || '' }}
+          ADOPTION_APPROVALS: ${{ inputs.task == 'worker' && secrets.ADOPTION_APPROVALS || '' }}
+          RECOVERY_APPROVALS: ${{ inputs.task != 'worker' && inputs.task != 'preview' && inputs.task != 'attest' && secrets.RECOVERY_APPROVALS || '' }}
           GLOBAL_CONFIG_ID: ${{ vars.GLOBAL_CONFIG_ID }}
-          GLOBAL_CONFIG_WRITE_TOKEN: ${{ secrets.GLOBAL_CONFIG_WRITE_TOKEN }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GLOBAL_CONFIG_WRITE_TOKEN: ${{ inputs.task != 'attest' && secrets.GLOBAL_CONFIG_WRITE_TOKEN || '' }}
+          VERCEL_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.VERCEL_TOKEN || '' }}
+          VERCEL_ORG_ID: ${{ inputs.task != 'attest' && secrets.VERCEL_ORG_ID || '' }}
+          VERCEL_PROJECT_ID: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.VERCEL_PROJECT_ID || '' }}
+          EXPO_TOKEN: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.EXPO_TOKEN || '' }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           BEAUTYOS_IOS_BUNDLE_ID: ${{ vars.BEAUTYOS_IOS_BUNDLE_ID }}
           INSTALLED_ANDROID_RUNTIME: ${{ vars.INSTALLED_ANDROID_RUNTIME }}
           INSTALLED_IOS_RUNTIME: ${{ vars.INSTALLED_IOS_RUNTIME }}
-          MOBILE_RECOVERY: ${{ secrets.MOBILE_RECOVERY }}
-          STAGING_ACCOUNTS: ${{ secrets.STAGING_ACCOUNTS }}
+          MOBILE_RECOVERY: ${{ (inputs.task == 'release' || inputs.task == 'retry') && (vars.BEAUTYOS_RELEASES == 'enabled' || (inputs.stage == 'staging' && vars.BEAUTYOS_RELEASES == 'staging')) && secrets.MOBILE_RECOVERY || '' }}
+          STAGING_ACCOUNTS: ${{ inputs.stage == 'staging' && (inputs.task == 'release' || inputs.task == 'database' || inputs.task == 'retry') && secrets.STAGING_ACCOUNTS || '' }}
         run: node scripts/shops.mjs "$TASK" --apply

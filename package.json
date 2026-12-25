@@ -5,6 +5,11 @@
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "shops:validate": "node scripts/shops.mjs validate",
+    "db:migrations:status": "node scripts/shops.mjs status",
+    "db:migrations:plan": "node scripts/shops.mjs migrate --all --dry-run",
+    "db:migrations:validate": "node scripts/shops.mjs migrate --all --dry-run",
+    "db:migrations:retry": "node scripts/shops.mjs retry-plan",
+    "db:migrations:history": "node scripts/shops.mjs history",
     "shops:adopt": "node scripts/shops.mjs adopt",
     "shops:create": "node scripts/shops.mjs create",
     "shops:status": "node scripts/shops.mjs status",
@@ -12,9 +17,9 @@
     "shops:worker": "node scripts/shops.mjs worker",
     "shops:brand": "node scripts/shops.mjs brand",
     "test:isolation": "node --test --test-isolation=none tests/isolation.test.mjs tests/offline.test.mjs",
-    "test:release": "node --test --test-isolation=none tests/release.test.mjs tests/android-update.test.mjs tests/deployment.test.mjs",
+    "test:release": "node --test --test-isolation=none tests/release.test.mjs tests/migrations.test.mjs tests/android-update.test.mjs tests/deployment.test.mjs",
     "scan": "node scripts/scan.mjs",
-    "lint": "prettier --no-semi --single-quote --print-width 100 --check platform/*.mjs scripts/shops.mjs scripts/scan.mjs packages/shared/src/shop.ts tests/isolation.test.mjs tests/release.test.mjs apps/staff/Activation.tsx apps/staff/binding.ts apps/admin/src/Operator.tsx apps/admin/src/OperatorWorkflows.tsx apps/admin/src/ShopDirectory.tsx apps/admin/src/operatorApi.ts apps/admin/src/operator.css tests/operator.test.mjs",
+    "lint": "prettier --no-semi --single-quote --print-width 100 --check platform/*.mjs scripts/shops.mjs scripts/scan.mjs packages/shared/src/shop.ts tests/isolation.test.mjs tests/release.test.mjs apps/staff/Activation.tsx apps/staff/binding.ts apps/admin/src/Operator.tsx apps/admin/src/OperatorWorkflows.tsx apps/admin/src/ShopDirectory.tsx apps/admin/src/operatorApi.ts apps/admin/src/operator.css tests/operator.test.mjs tests/migrations.test.mjs tests/fleet.mjs scripts/approve-backup.mjs scripts/check-release.mjs apps/admin/src/DatabaseMigrations.tsx apps/admin/src/migrations.css",
     "build:mobile": "pnpm --filter @flash/staff exec expo export --platform all",
     "admin": "pnpm --filter @flash/admin dev",
     "staff": "pnpm --filter @flash/staff start",
@@ -32,7 +37,8 @@
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.120.0",
-    "typescript": "5.9.3",
-    "prettier": "3.10.2"
+    "libpg-query": "18.3.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3"
   }
 }

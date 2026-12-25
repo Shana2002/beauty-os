@@ -4,7 +4,8 @@ export type ShopEntry = Pick<
   Shop,
   'shopId' | 'displayName' | 'projectRef' | 'slug' | 'branding'
 > & {
-  status: 'active' | 'disabled'
+  status: 'active' | 'disabled' | 'suspended' | 'deleted' | 'incomplete'
+  region?: string
   host: string
   version: number
   pendingBrand?: Pick<Shop, 'displayName' | 'branding'> & { failed?: boolean }
@@ -23,17 +24,39 @@ export type Setup = {
   failed?: string
   projectRef?: string
 }
+export type MigrationTarget = {
+  host: string
+  schema?: string
+  previous?: string
+  current?: string
+  region?: string
+  credential?: string
+  status: string
+  error?: string
+  applied?: string[]
+  history?: string[]
+  pending?: string[]
+  review?: string[]
+  updatedAt?: string
+  durationMs?: number
+}
 export type Release = {
+  id?: string
+  attemptAt?: string
+  completedAt?: string
+  target?: string
+  error?: string
+  preview?: boolean
   commit: string
   runPath?: string
-  phase: 'running' | 'publishing' | 'complete' | 'failed'
+  phase: 'running' | 'publishing' | 'complete' | 'failed' | 'previewed'
   failedAt?: string
   changes: { web: boolean; mobile: boolean }
   web?: { verified?: boolean; rollback?: string; url?: string }
   mobile: Partial<
     Record<'android' | 'ios', { route: 'build' | 'update'; id?: string; action: string }>
   >
-  targets: Record<string, { host: string; schema?: string; status: string }>
+  targets: Record<string, MigrationTarget>
 }
 export type Directory = {
   environment: Shop['environment']
@@ -41,6 +64,9 @@ export type Directory = {
   shops: ShopEntry[]
   jobs: Setup[]
   releases: Release[]
+  preview?: Release
+  lastDeployment?: string
+  migrationRequest?: { action: string; expiresAt: string }
 }
 export type Session = {
   demo: boolean

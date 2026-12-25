@@ -1,13 +1,22 @@
 import { parseArgs } from 'node:util'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { intent, fixtures, settings, plan } from '../platform/directory.mjs'
-import { empty, reserve, status, store, requireValue } from '../platform/store.mjs'
+import { empty, reserve, status, store } from '../platform/store.mjs'
 import { provision, routing } from '../platform/onboard.mjs'
 import { processBrands, publishBrand, requestBrand } from '../platform/branding.mjs'
-import { coordinate, affected, workflowRun } from '../platform/release.mjs'
+import {
+  coordinate,
+  affected,
+  workflowRun,
+  workflowSummary,
+  assertReleaseAvailable,
+} from '../platform/release.mjs'
 import { providers, command, latest, versions } from '../platform/providers.mjs'
 import { delivery } from '../platform/delivery.mjs'
-import { stageTest } from '../platform/stage.mjs'
+import { changedFiles } from './check-release.mjs'
+import { claim } from '../platform/queue.mjs'
+import { immutable, manifest } from '../platform/migrations.mjs'
+import { stageTest, stageAccounts } from '../platform/stage.mjs'
 
 const out = (value) => console.log(JSON.stringify(value, null, 2))
 async function main() {
@@ -70,7 +79,7 @@ async function main() {
     )
     if (v.inspect) {
       if (action !== 'adopt' || cfg.local || !dry) throw Error()
-      const provider = providers(env, cfg)
+      const provider = providers(env, cfg, { onboarding: true })
       await provider.ready({ ref: info.projectRef, info })
       return out({
         versions: await provider.history(info.projectRef),
@@ -80,34 +89,84 @@ async function main() {
     if (dry) return out({ ...plan(info), dryRun: true, existingFixture: !!sample })
     return ops.exclusive(async (state) => out({ queued: reserve(state, info).id }))
   }
+  if (action === 'history' || action === 'retry-plan') {
+    const state = await ops.read()
+    return out(
+      action === 'history'
+        ? Object.values(state.releases)
+        : {
+            dryRun: true,
+            workflow: 'CI / retry',
+            releases: Object.values(state.releases)
+              .filter((r) => r.phase !== 'complete')
+              .map((r) => ({
+                commit: r.commit,
+                phase: r.phase,
+                runPath: r.runPath,
+                targets: r.targets,
+              })),
+          },
+    )
+  }
   if (action === 'migrate') {
     if (!dry || !v.all) throw Error('Use release workflow')
     const state = await ops.read()
     routing(state.shops, cfg)
-    const provider = cfg.local ? null : providers(env, cfg)
-    for (const row of state.shops)
-      out({
-        host: row.host,
-        status: row.status,
-        from: row.schema,
-        pending: row.status === 'active' && provider ? await provider.plan(row) : [],
-        target: latest,
+    if (cfg.local) return out({ dryRun: true, target: latest, versions, hostedChecks: false })
+    try {
+      await coordinate(state, providers(env, cfg), cfg, async () => {}, {
+        preview: true,
+        commit: command('git', ['rev-parse', 'HEAD']),
+        canary: env.CANARY_REF,
+        changes: { database: true },
       })
+    } finally {
+      out(state.preview)
+    }
     return
   }
-  if (dry || !['worker', 'release', 'brand'].includes(action))
+  if (
+    dry ||
+    !['worker', 'release', 'database', 'preview', 'retry', 'attest', 'brand'].includes(action)
+  )
     throw Error('Explicit opt-in required')
-  const p = providers(env, cfg)
+  if (
+    action !== 'brand' &&
+    (env.GITHUB_ACTIONS !== 'true' ||
+      env.GITHUB_REF_TYPE !== 'branch' ||
+      !env.BEAUTYOS_RELEASE_BRANCH ||
+      env.GITHUB_REF_NAME !== env.BEAUTYOS_RELEASE_BRANCH ||
+      env.TASK !== action ||
+      !['push', 'workflow_dispatch', ...(action === 'worker' ? ['schedule'] : [])].includes(
+        env.GITHUB_EVENT_NAME,
+      ))
+  )
+    throw Error('Not enabled')
+  const p = providers(env, cfg, { onboarding: action === 'worker' })
   const commit = env.GITHUB_SHA
   if (!/^[0-9a-f]{40}$/.test(commit) || command('git', ['rev-parse', 'HEAD']) !== commit)
     throw Error('Unexpected commit')
   await ops.exclusive(async (state, save) => {
-    if (action === 'worker') {
+    if (action === 'attest') {
       if (
-        (state.lastRelease && state.lastRelease !== commit) ||
+        cfg.stage !== 'staging' ||
+        ![state.releases[commit], state.releases['database-' + commit]].some(
+          (r) => r?.phase === 'complete' && r.staged,
+        )
+      )
+        throw Error('Release gate')
+      return
+    }
+    if (action === 'worker') {
+      assertReleaseAvailable(state)
+      if (
+        ((state.lastDatabaseRelease ?? state.lastRelease) &&
+          (state.lastDatabaseRelease ?? state.lastRelease) !== commit) ||
         Object.values(state.releases).some((r) => r.phase !== 'complete' && r.commit === commit)
       )
         throw Error('Release gate')
+      immutable(state.migrationManifest ?? {}, manifest)
+      state.migrationManifest = manifest
       await processBrands(state, p, cfg, save)
       for (const job of state.jobs.filter((j) => j.step !== 'complete' && !j.failed))
         await provision(state, job, p, cfg, save)
@@ -129,39 +188,52 @@ async function main() {
       return publishBrand(state, row, p, cfg)
     }
     if (!['staging', 'production'].includes(cfg.stage)) throw Error('Release target')
-    const base = state.lastRelease
-    const paths = base
-      ? command('git', ['diff', '--name-only', base, commit]).split('\n')
-      : ['pnpm-lock.yaml', 'supabase/functions/', 'supabase/migrations/']
-    if (base) command('git', ['merge-base', '--is-ancestor', base, commit])
+    const preview = action === 'preview'
+    const retry = claim(state, action, commit, env.REQUEST_ID)
+    const databaseOnly = action === 'database' || !!retry?.databaseOnly
+    const enabled = (value) =>
+      value === 'enabled' || (cfg.stage === 'staging' && value === 'staging')
     if (
-      base &&
-      command('git', [
-        'diff',
-        '--name-only',
-        '--diff-filter=MDTR',
-        base,
-        commit,
-        '--',
-        'supabase/migrations',
-      ])
+      !preview &&
+      !enabled(env.BEAUTYOS_RELEASES) &&
+      !(databaseOnly && enabled(env.BEAUTYOS_DATABASE_RELEASES))
     )
-      throw Error('Existing migrations are immutable')
-    const changes = affected(paths)
+      throw Error('Not enabled')
+    const id = databaseOnly ? 'database-' + commit : commit
+    if (!preview) assertReleaseAvailable(state, id)
+    const base = state.lastRelease
+    const dbBase = state.lastDatabaseRelease ?? base
+    if (!preview && dbBase) changedFiles(dbBase, commit)
+    const changes =
+      retry?.changes ??
+      (databaseOnly || preview
+        ? affected(['supabase/migrations/'])
+        : affected(
+            base
+              ? changedFiles(base, commit)
+              : ['pnpm-lock.yaml', 'supabase/functions/', 'supabase/migrations/'],
+          ))
     if (!changes.web && !changes.mobile && !changes.database && !changes.edge) {
       state.lastRelease = commit
+      state.lastDatabaseRelease = commit
       return out({ publish: 'skipped' })
     }
     const providersForRelease = { ...p, ...delivery(env, cfg) }
-    if (cfg.stage === 'staging') providersForRelease.stageTest = (rows) => stageTest(rows, env)
+    if (cfg.stage === 'staging') {
+      providersForRelease.stageAccounts = (rows) => stageAccounts(rows, env)
+      providersForRelease.stageTest = (rows) => stageTest(rows, env)
+    }
     try {
       const report = await coordinate(state, providersForRelease, cfg, save, {
         commit,
         changes,
-        canary: requireValue(env, 'CANARY_REF'),
+        canary: env.CANARY_REF,
+        concurrency: env.MIGRATION_BATCH_SIZE,
+        databaseOnly,
+        preview,
         runPath: workflowRun(env),
       })
-      out(report)
+      out({ release: report.id, phase: report.phase })
     } finally {
       if (env.GITHUB_STEP_SUMMARY)
         appendFileSync(
@@ -169,10 +241,11 @@ async function main() {
           '## BeautyOS ' +
             cfg.stage +
             '\n\n    ' +
-            JSON.stringify(state.releases[commit] ?? { blocked: true }, null, 2).replaceAll(
-              '\n',
-              '\n    ',
-            ) +
+            JSON.stringify(
+              workflowSummary(preview ? state.preview : state.releases[id]),
+              null,
+              2,
+            ).replaceAll('\n', '\n    ') +
             '\n',
         )
     }

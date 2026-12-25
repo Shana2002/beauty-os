@@ -1,17 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkHistory } from './release.mjs'
 import { directory } from './directory.mjs'
 import { requireValue } from './store.mjs'
 import { projectRef } from '../packages/shared/src/shop.ts'
-export const versions = readdirSync('supabase/migrations')
-  .filter((p) => p.endsWith('.sql'))
-  .sort()
-  .map((p) => p.slice(0, 14))
-if (new Set(versions).size !== versions.length || versions.some((v) => !/^\d{14}$/.test(v)))
-  throw Error('Invalid migration names')
-export const latest = versions.at(-1)
+import { environmentCredentials, isolatedCli, MigrationError } from './credentials.mjs'
+import { latest, versions, manifest, safeguard, reviewedVersions } from './migrations.mjs'
+export { latest, versions }
 export function command(tool, args, values = {}, cwd = '.') {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) =>
@@ -27,55 +23,57 @@ export function command(tool, args, values = {}, cwd = '.') {
       maxBuffer: 16 * 1024 * 1024,
       windowsHide: true,
     }).trim()
-  } catch (error) {
-    if (tool === 'supabase') {
-      // Never forward CLI output, commands, connection details or error objects.
-      const detail = String(error?.stderr ?? '') + ' ' + String(error?.stdout ?? '')
-      const reason =
-        [
-          [/unknown (flag|command|option)|unrecognized option/i, 'option'],
-          [
-            /permission denied|forbidden|unauthorized|not authorized|insufficient|privilege|status (401|403)/i,
-            'permissions',
-          ],
-          [/password|SASL|authentication failed/i, 'login'],
-          [/timeout|timed out|connection refused|connect to|network is unreachable/i, 'connection'],
-          [/does not exist|not found|no such file/i, 'missing object'],
-          [/already exists|duplicate key/i, 'conflict'],
-          [/syntax error/i, 'syntax'],
-          [/migration/i, 'migration'],
-        ].find(([pattern]) => pattern.test(detail))?.[1] ?? 'other'
-      const part = ['db', 'secrets', 'functions', '--version'].includes(args[0]) ? args[0] : 'other'
-      console.error('Supabase CLI:', part, args.includes('--dry-run') ? 'preview' : 'run', reason)
-    }
+  } catch {
     throw Error(tool + ' failed')
   }
 }
 export async function request(url, token, method = 'GET', data) {
-  const response = await fetch(url, {
-    method,
-    body: JSON.stringify(data),
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(60000),
-    redirect: 'error',
-  })
-  if (!response.ok) {
-    const path = new URL(url).pathname
-    const scope =
-      [
-        '/database/query/read-only',
-        '/database/query',
-        '/api-keys',
-        '/functions',
-        '/config/auth',
-        '/items',
-        '/health',
-      ].find((p) => path.endsWith(p)) ?? 'other'
-    console.error('Worker provider:', scope, method, response.status)
-    throw Error('Provider rejected operation')
+  const read = method === 'GET' || url.endsWith('/database/query/read-only')
+  for (let attempt = 0; ; attempt++) {
+    let response
+    try {
+      response = await fetch(url, {
+        method,
+        body: JSON.stringify(data),
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(60000),
+        redirect: 'error',
+      })
+    } catch (error) {
+      if (
+        read &&
+        attempt < 2 &&
+        (error.name === 'TimeoutError' ||
+          ['EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(
+            error.cause?.code,
+          ))
+      ) {
+        await delay(500 * 2 ** attempt)
+        continue
+      }
+      throw new MigrationError('connection_failed')
+    }
+    if (read && attempt < 2 && [408, 429, 502, 503, 504].includes(response.status)) {
+      await delay(500 * 2 ** attempt)
+      continue
+    }
+    if (!response.ok) {
+      const code = response.status
+      throw new MigrationError(
+        !url.startsWith('https://api.supabase.com/')
+          ? 'provider_failed'
+          : code === 401
+            ? 'credentials_expired_or_revoked'
+            : code === 403
+              ? 'credentials_denied'
+              : code === 404
+                ? 'project_unavailable'
+                : 'provider_failed',
+      )
+    }
+    const raw = await response.text()
+    return raw ? JSON.parse(raw) : null
   }
-  const raw = await response.text()
-  return raw ? JSON.parse(raw) : null
 }
 export function invitationSmtp(env, stage, { slug, action }) {
   const overrides = JSON.parse(env.SHOP_SMTP || '{}')
@@ -91,14 +89,29 @@ export function invitationSmtp(env, stage, { slug, action }) {
     throw Error('Missing invitation settings')
   return smtp
 }
-export function providers(env, cfg) {
+export function providers(env, cfg, { onboarding = false, resolver, cliRun = isolatedCli } = {}) {
   const get = (key) => requireValue(env, key)
-  const token = get('SUPABASE_ACCESS_TOKEN')
-  const org = get('SUPABASE_ORG')
-  const management = (path, method, data) =>
-    request('https://api.supabase.com/v1/' + path, token, method, data)
+  const map = onboarding ? env.SHOP_ONBOARDING_CREDENTIALS : env.SHOP_MIGRATION_CREDENTIALS
+  const source = resolver ?? environmentCredentials(map, cfg.stage)
+  const legacy = () => ({
+    accessToken: get('SUPABASE_ACCESS_TOKEN'),
+    organizationSlug: get('SUPABASE_ORG'),
+  })
+  // Only the provisioning worker may explicitly use the original single-account adapter.
+  const created = new Set()
+  const singleAccount = (ref) => onboarding && (created.has(ref) || (!map && !resolver))
+  const auth = (ref) => (singleAccount(ref) ? legacy() : source.resolve(ref))
+  const management = (path, method, data) => {
+    if (!onboarding) throw new MigrationError('provisioning_only')
+    return request('https://api.supabase.com/v1/' + path, legacy().accessToken, method, data)
+  }
   const api = (ref, path = '', method, data) =>
-    management('projects/' + projectRef.parse(ref) + path, method, data)
+    request(
+      'https://api.supabase.com/v1/projects/' + projectRef.parse(ref) + path,
+      auth(ref).accessToken,
+      method,
+      data,
+    )
   const sql = (ref, query, write = false) =>
     api(ref, '/database/query' + (write ? '' : '/read-only'), 'POST', { query })
   const history = async (ref) => {
@@ -107,12 +120,21 @@ export function providers(env, cfg) {
       "select to_regclass('supabase_migrations.schema_migrations') is not null as present, to_regnamespace('salon') is not null as existing",
     )
     if (!row.present) {
-      if (row.existing) throw Error('Missing history')
+      if (row.existing) throw new MigrationError('history_drift')
       return []
     }
-    return (
-      await sql(ref, 'select version from supabase_migrations.schema_migrations order by version')
-    ).map((r) => r.version)
+    const data = await sql(
+      ref,
+      "select version, to_jsonb(m)->>'name' as name from supabase_migrations.schema_migrations m order by version",
+    )
+    for (const [i, r] of data.entries()) {
+      if (
+        versions[i] !== r.version ||
+        (r.name && Object.keys(manifest)[i] !== r.version + '_' + r.name + '.sql')
+      )
+        throw new MigrationError('history_drift')
+    }
+    return data.map((r) => r.version)
   }
   const inspect = async (ref) => (await sql(ref, readFileSync('platform/inventory.sql', 'utf8')))[0]
   const access = async (ref) => {
@@ -123,36 +145,44 @@ export function providers(env, cfg) {
       Number(report.policies) !== 2 ||
       !report.private_receipts
     )
-      throw Error('Access postconditions')
-    return report.fingerprint
+      throw new MigrationError('access_failed')
+    if (!report.fingerprint || !report.structure) throw new MigrationError('inventory_failed')
+    return report
+  }
+  function onboardingPassword(slug, required) {
+    const passwords = JSON.parse(env.SHOP_DATABASE_PASSWORDS || '{}')
+    if (!required && !Object.hasOwn(passwords, slug)) return
+    const pass = passwords[slug]
+    if (typeof pass !== 'string' || pass.length < 16 || /[\0\r\n]/.test(pass))
+      throw Error('Missing database password')
+    return pass
   }
   const credentials = ({ slug, action }) => {
     if (action === 'create' || action === 'fresh') invitationSmtp(env, cfg.stage, { slug, action })
-    // Approved blank projects use the scoped token's short-lived database login.
-    if (action === 'fresh') return undefined
-    const pass = JSON.parse(get('SHOP_DATABASE_PASSWORDS'))[slug]
-    if (typeof pass !== 'string' || pass.length < 16) throw Error('Missing database password')
-    return pass
+    if (action !== 'create') return
+    return onboardingPassword(slug, true)
   }
   const cli = (ref, info, args) => {
-    if (command('supabase', ['--version']) !== '3.6.0') throw Error('Unexpected Supabase CLI')
-    const password = credentials(info)
-    return command('supabase', [...args, '--remote=' + projectRef.parse(ref), '--yes'], {
-      SUPABASE_ACCESS_TOKEN: token,
-      ...(password ? { SUPABASE_DB_PASSWORD: password } : {}),
-    })
+    const credential = auth(ref)
+    if (args[0] === 'db' && singleAccount(ref))
+      credential.databasePassword = onboardingPassword(info.slug, info.action === 'create')
+    return cliRun(ref, credential, args)
   }
   async function push(ref, info, dry) {
-    cli(ref, info, ['db', 'push', '--skip-vault', ...(dry ? ['--dry-run'] : [])])
+    await cli(ref, info, ['db', 'push', '--skip-vault', ...(dry ? ['--dry-run'] : [])])
   }
   async function identity(ref, info) {
+    const credential = auth(ref)
     const meta = await api(ref)
     if (
       (meta.ref ?? meta.id) !== ref ||
-      (meta.organization_slug ?? meta.organization_id) !== org ||
+      (meta.organization_slug ?? meta.organization_id) !== credential.organizationSlug ||
+      (info.organizationSlug && info.organizationSlug !== credential.organizationSlug) ||
+      (credential.region && meta.region !== credential.region) ||
       (info.region && meta.region !== info.region)
     )
-      throw Error('Wrong organization or region')
+      throw new MigrationError('identity_mismatch')
+    return { organizationSlug: credential.organizationSlug, region: meta.region }
   }
   function approvedFresh({ id, ref, info }, convert = false) {
     const review = JSON.parse(env.ADOPTION_APPROVALS || '{}')[ref]
@@ -199,13 +229,20 @@ export function providers(env, cfg) {
     const auth = await api(ref, '/config/auth')
     if (auth.uri_allow_list || auth.smtp_host) throw Error('Review existing Auth configuration')
   }
-  async function ready({ ref, info }) {
-    await identity(ref, info)
+  async function ready({ ref, info, requested, id }) {
+    // Only projects created for this reserved job use the dedicated creation account.
+    if (onboarding && info.action === 'create' && requested && id) {
+      const meta = await management('projects/' + projectRef.parse(ref))
+      if (meta.name !== 'beautyos-' + cfg.stage + '-' + id)
+        throw new MigrationError('identity_mismatch')
+      created.add(ref)
+    }
+    const verified = await identity(ref, info)
     if (info.publishableKey) await publishable(ref, info.publishableKey)
     for (let step = 0; step < 40; step++) {
       const services = await api(ref, '/health?services=auth,db,rest,storage,realtime')
       if (services.length >= 5 && services.every((s) => s.healthy && s.status === 'ACTIVE_HEALTHY'))
-        return
+        return verified
       await delay(15000)
     }
     throw Error('Health timeout')
@@ -220,14 +257,14 @@ export function providers(env, cfg) {
   }
   async function deployEdge(ref, info) {
     const legacy = ref === env.LEGACY_PROJECT_REF && cfg.alias ? 'https://' + cfg.alias : ''
-    cli(ref, info, [
+    await cli(ref, info, [
       'secrets',
       'set',
       'SHOP_PROJECT_REF=' + ref,
       'ADMIN_ORIGIN=https://' + info.host,
       'LEGACY_ORIGIN=' + legacy,
     ])
-    cli(ref, info, ['functions', 'deploy', 'invite-employee', '--use-api'])
+    await cli(ref, info, ['functions', 'deploy', 'invite-employee', '--use-api'])
   }
   async function verifyBinding(ref, shopId) {
     const rows = await sql(ref, 'select shop_id,project_ref,environment from salon.installation')
@@ -237,7 +274,34 @@ export function providers(env, cfg) {
       rows[0].project_ref !== ref ||
       rows[0].environment !== cfg.stage
     )
-      throw Error('Binding mismatch')
+      throw new MigrationError('binding_mismatch')
+  }
+  async function healthy(ref) {
+    const services = await api(ref, '/health?services=auth,db,rest,storage,realtime')
+    if (
+      !Array.isArray(services) ||
+      services.length < 5 ||
+      services.some((service) => !service.healthy || service.status !== 'ACTIVE_HEALTHY')
+    )
+      throw new MigrationError('unhealthy')
+  }
+  async function checkPublic(target, key) {
+    for (const path of [
+      'auth/v1/settings',
+      'rest/v1/rpc/my_access',
+      'functions/v1/invite-employee',
+    ]) {
+      const publicSettings = path === 'auth/v1/settings'
+      const result = await fetch('https://' + target + '.supabase.co/' + path, {
+        method: publicSettings ? 'GET' : 'POST',
+        headers: { apikey: key, 'Content-Type': 'application/json' },
+        body: publicSettings ? undefined : '{}',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
+      if (publicSettings ? !result.ok : ![401, 403].includes(result.status))
+        throw new MigrationError('public_access_failed')
+    }
   }
   const global = (method, data) =>
     request(
@@ -260,10 +324,25 @@ export function providers(env, cfg) {
   }
   return {
     commit: env.GITHUB_SHA,
+    latest,
+    manifest,
     history,
     inspect,
     credentials,
     approvedFresh,
+    approvedShopId({ ref, info, id }) {
+      if (!onboarding || info.action !== 'adopt') return
+      const approval = JSON.parse(env.ADOPTION_APPROVALS || '{}')[ref]
+      if (!approval?.shopId) return
+      if (
+        !/^shop_[a-z0-9]{4,40}$/.test(approval.shopId) ||
+        approval.slug !== info.slug ||
+        approval.environment !== cfg.stage ||
+        approval.requestId !== id
+      )
+        throw Error('Unverified adoption')
+      return approval.shopId
+    },
     ready,
     publishable,
     snapshot,
@@ -271,7 +350,10 @@ export function providers(env, cfg) {
       const matches = []
       for (let offset = 0; ;) {
         const { projects, pagination } = await management(
-          'organizations/' + encodeURIComponent(org) + '/projects?limit=50&offset=' + offset,
+          'organizations/' +
+            encodeURIComponent(legacy().organizationSlug) +
+            '/projects?limit=50&offset=' +
+            offset,
         )
         matches.push(...projects.filter((p) => p.name === name).map((p) => p.ref))
         offset += projects.length
@@ -282,7 +364,7 @@ export function providers(env, cfg) {
     async create(name, info) {
       const result = await management('projects', 'POST', {
         name,
-        organization_slug: org,
+        organization_slug: legacy().organizationSlug,
         region_selection: { type: 'specific', code: info.region },
         db_pass: credentials(info),
         auth_site_url: 'https://' + info.host,
@@ -302,13 +384,28 @@ export function providers(env, cfg) {
         } else {
           if (!job.baseline || pending.length) throw Error('Review partial installation')
           await verifyBinding(ref, shopId)
-          if ((await access(ref)) !== job.baseline) throw Error('Fresh project drift')
+          if ((await access(ref)).fingerprint !== job.baseline) throw Error('Fresh project drift')
         }
       }
       if (info.action === 'adopt') {
         const review = JSON.parse(get('ADOPTION_APPROVALS'))[ref]
-        if (!review || review.mode === 'fresh' || review.slug !== info.slug || !applied.length)
+        if (
+          !review ||
+          review.mode === 'fresh' ||
+          (review.requestId !== undefined && review.requestId !== job.id) ||
+          review.slug !== info.slug ||
+          !applied.length ||
+          (review.environment && review.environment !== cfg.stage) ||
+          (pending.length && review.target !== latest)
+        )
           throw Error('Unverified adoption')
+        if (applied.includes('20261224075929')) {
+          const bindings = await sql(
+            ref,
+            'select shop_id,project_ref,environment from salon.installation',
+          )
+          if (bindings.length) await verifyBinding(ref, shopId)
+        }
         const [owners] = await sql(
           ref,
           "select count(*) as matching from salon.staff_accounts where role='admin' and email='" +
@@ -318,20 +415,27 @@ export function providers(env, cfg) {
         if (Number(owners.matching) !== 1) throw Error('Verify existing owner')
         if (!job.baseline) {
           if (
-            review.fingerprint !== (await access(ref)) ||
+            review.fingerprint !== (await access(ref)).fingerprint ||
             JSON.stringify(applied) !== JSON.stringify(review.versions)
           )
             throw Error('Baseline mismatch')
         }
       }
-      if (!applied.length && info.action !== 'fresh') {
-        const [row] = await sql(
-          ref,
-          "select to_regnamespace('salon') is null and not exists(select from auth.users) and not exists(select from storage.objects) as clean",
-        )
-        if (!row.clean || info.action !== 'create') throw Error('Not a new project')
+      if (info.action === 'create' && !applied.length) await checkEmpty(ref)
+      if (info.action === 'create' && applied.length && !job.baseline)
+        throw Error('Review partial installation')
+      if (
+        info.action === 'adopt' &&
+        job.baseline &&
+        (await access(ref)).fingerprint !== job.baseline
+      )
+        throw Error('Baseline mismatch')
+      if (info.action === 'create' && applied.length) {
+        await verifyBinding(ref, shopId)
+        if ((await access(ref)).fingerprint !== job.baseline) throw Error('Baseline mismatch')
       }
       if (pending.length) {
+        await safeguard(env, ref, cfg.stage, applied, pending)
         await push(ref, info, true)
         await push(ref, info, false)
       }
@@ -349,7 +453,7 @@ export function providers(env, cfg) {
         true,
       )
       await verifyBinding(ref, shopId)
-      job.baseline = await access(ref)
+      job.baseline = (await access(ref)).fingerprint
       return latest
     },
     async configure({ ref, info }) {
@@ -470,25 +574,68 @@ export function providers(env, cfg) {
       await global('PATCH', { items: [{ operation: 'upsert', key: 'shops', value: rows }] })
       await snapshot(rows)
     },
-    async plan(row, interrupted) {
+    async plan(row, interrupted, result = {}, preview = false) {
       const { config: s } = row
-      credentials(s)
-      await identity(s.projectRef, s)
-      await verifyBinding(s.projectRef, s.shopId)
-      const applied = await history(s.projectRef)
-      const changed =
-        row.schema !== applied.at(-1) || row.fingerprint !== (await access(s.projectRef))
-      if (changed) {
-        const approved = JSON.parse(env.RECOVERY_APPROVALS || '{}')[s.projectRef]
-        if (!interrupted || !approved || approved !== (await access(s.projectRef)))
-          throw Error('Schema drift')
-      }
+      const ref = s.projectRef
+      if (onboarding || s.environment !== cfg.stage)
+        throw new MigrationError('environment_mismatch')
+      auth(ref)
+      result.credential = 'configured'
+      const meta = await identity(ref, row)
+      Object.assign(result, meta)
+      await verifyBinding(ref, s.shopId)
+      const applied = await history(ref)
       const pending = checkHistory(versions, applied)
-      if (pending.length) await push(s.projectRef, s, true)
+      if (!applied.includes('20261224075929') || !row.schema || !row.fingerprint)
+        throw new MigrationError('history_drift')
+      result.history = applied
+      result.current = applied.at(-1)
+      result.pending = pending
+      const inventory = await access(ref)
+      result.observedFingerprint = inventory.fingerprint
+      result.observedStructure = inventory.structure
+      const changed =
+        row.schema !== result.current ||
+        row.fingerprint !== inventory.fingerprint ||
+        (row.structure && row.structure !== inventory.structure)
+      if (changed) {
+        const approved = JSON.parse(env.RECOVERY_APPROVALS || '{}')[ref]
+        // Older installations only recorded a fingerprint. A changed structural
+        // digest needs independent review bound to this revision and environment.
+        const matches =
+          typeof approved === 'string'
+            ? approved === inventory.fingerprint &&
+              (!row.structure || row.structure === inventory.structure)
+            : approved?.environment === cfg.stage &&
+              /^[0-9a-f]{40}$/.test(env.GITHUB_SHA) &&
+              approved.commit === env.GITHUB_SHA &&
+              approved.fingerprint === inventory.fingerprint &&
+              approved.structure === inventory.structure
+        if (!interrupted || !matches || !applied.includes(row.schema))
+          throw new MigrationError(interrupted ? 'recovery_required' : 'schema_drift')
+      }
+      await healthy(ref)
+      await checkPublic(ref, s.publishableKey)
+      result.review = await reviewedVersions(pending)
+      if (!preview) await safeguard(env, ref, cfg.stage, applied, pending)
+      await push(ref, s, true)
+      result.credential = 'verified'
       return pending
     },
-    async migrate(row) {
-      await push(row.config.projectRef, row.config, false)
+    async migrate(row, result) {
+      const { projectRef: ref, shopId } = row.config
+      await identity(ref, row)
+      await verifyBinding(ref, shopId)
+      const applied = await history(ref)
+      const inventory = await access(ref)
+      if (
+        JSON.stringify(applied) !== JSON.stringify(result.history) ||
+        inventory.fingerprint !== result.observedFingerprint ||
+        inventory.structure !== result.observedStructure
+      )
+        throw new MigrationError('schema_drift')
+      await safeguard(env, ref, cfg.stage, applied, result.pending)
+      await push(ref, row.config, false)
     },
     async edge(row) {
       await deployEdge(row.config.projectRef, { ...row.config, host: row.host })
@@ -496,22 +643,15 @@ export function providers(env, cfg) {
     async verify(row) {
       const { projectRef: ref, shopId } = row.config ?? row
       const target = ref ?? row.ref
+      await identity(target, row.config ? row : row.info)
+      await healthy(target)
       await verifyBinding(target, shopId)
       if (checkHistory(versions, await history(target)).length) throw Error('Migration incomplete')
-      const fingerprint = await access(target)
-      const selected = row.config?.publishableKey ?? row.info?.publishableKey
-      const key = await publishable(target, selected)
-      if (row.config && row.config.publishableKey !== key) throw Error('Key drift')
-      for (const path of ['rest/v1/rpc/my_access', 'functions/v1/invite-employee']) {
-        const result = await fetch('https://' + target + '.supabase.co/' + path, {
-          method: 'POST',
-          headers: { apikey: key, 'Content-Type': 'application/json' },
-          body: '{}',
-          redirect: 'error',
-          signal: AbortSignal.timeout(15000),
-        })
-        if (![401, 403].includes(result.status)) throw Error('Anonymous access gate')
-      }
+      const { fingerprint, structure } = await access(target)
+      const key =
+        row.config?.publishableKey ?? (await publishable(target, row.info?.publishableKey))
+      await checkPublic(target, key)
+      row.structure = structure
       row.fingerprint = fingerprint
       return latest
     },

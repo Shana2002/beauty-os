@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 export function scan(text) {
   if (
-    /sb_(?:secret|publishable)_[\w-]{8,}|sbp_[0-9a-f]{20,}|postgres(?:ql)?:\/\/\S+:\S+@|https:\/\/[a-z]{20}\.supabase\.co|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:ghp_|github_pat_)[A-Za-z0-9_]{20,}/.test(
+    /sb_(?:secret|publishable)_[\w-]{8,}|sbp_[a-zA-Z0-9_-]{18,}|SHOP_MIGRATION_CREDENTIALS|SHOP_ONBOARDING_CREDENTIALS|MIGRATION_DISPATCH_TOKEN|postgres(?:ql)?:\/\/\S+:\S+@|https:\/\/[a-z]{20}\.supabase\.co|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:ghp_|github_pat_)[A-Za-z0-9_]{20,}/.test(
       text,
     )
   )

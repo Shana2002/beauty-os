@@ -2,8 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "node scripts/check-production.mjs && pnpm build",
+  "buildCommand": "bash -c 'unset \"${!VITE_VERCEL_@}\" && node scripts/check-production.mjs && pnpm build'",
   "outputDirectory": "apps/admin/dist",
+  "functions": { "api/**/*.js": { "includeFiles": "packages/shared/src/**/*.ts" } },
   "git": { "deploymentEnabled": false },
   "rewrites": [{ "source": "/welcome", "destination": "/index.html" }]
 }
