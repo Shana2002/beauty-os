@@ -437,7 +437,9 @@ export function Releases({ data, showShop }: View) {
   const [commit, choose] = useState('')
   const reports = [...data.releases].reverse()
   const report =
-    commit === 'current' ? undefined : (reports.find((r) => r.commit === commit) ?? reports[0])
+    commit === 'current'
+      ? undefined
+      : (reports.find((r) => (r.id ?? r.commit) === commit) ?? reports[0])
   const targets = report
     ? Object.entries(report.targets).map(([ref, row]) => ({ ...row, ref }))
     : data.shops.map((s) => ({
@@ -461,11 +463,11 @@ export function Releases({ data, showShop }: View) {
         {reports.length > 0 && (
           <select
             aria-label="Release commit"
-            value={report?.commit ?? 'current'}
+            value={report?.id ?? report?.commit ?? 'current'}
             onChange={(e) => choose(e.target.value)}
           >
             {reports.map((r, i) => (
-              <option key={r.commit} value={r.commit}>
+              <option key={r.id ?? r.commit} value={r.id ?? r.commit}>
                 {i === 0 ? 'Latest · ' : ''}
                 {r.commit.slice(0, 12)}
               </option>

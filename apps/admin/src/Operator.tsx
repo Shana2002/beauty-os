@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelp, ListChecks, LogOut, Plus, RefreshCw, Rocket, Store, X } from 'lucide-react'
+import {
+  Database,
+  CircleHelp,
+  ListChecks,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Rocket,
+  Store,
+  X,
+} from 'lucide-react'
 import {
   localDemo,
   message,
@@ -8,11 +18,17 @@ import {
   type Session,
   type Update,
 } from './operatorApi'
+import { DatabaseMigrations } from './DatabaseMigrations'
 import { ShopDirectory } from './ShopDirectory'
 import { AddShop, SetupQueue, Releases } from './OperatorWorkflows'
 import './operator.css'
 
-const pages = { Shops: Store, 'Setup queue': ListChecks, Releases: Rocket }
+const pages = {
+  Shops: Store,
+  'Setup queue': ListChecks,
+  'Database migrations': Database,
+  Releases: Rocket,
+}
 type Page = keyof typeof pages
 
 export function Operator() {
@@ -176,10 +192,17 @@ function Panel({ api, initial, leave }: { api: Session; initial: Directory; leav
                   (count ? ' · ' + count + ' in setup' : '')
                 : page === 'Setup queue'
                   ? 'Track new shops and retry failed setup steps.'
-                  : 'Check web, mobile and database updates across shops.'}
+                  : page === 'Database migrations'
+                    ? 'Check schema versions and review migration history across shops.'
+                    : 'Check web, mobile and database updates across shops.'}
             </p>
           </div>
-          {page !== 'Releases' ? (
+          {page === 'Database migrations' ? (
+            <button disabled={busy} onClick={refresh}>
+              <RefreshCw size={16} />
+              Refresh status
+            </button>
+          ) : page !== 'Releases' ? (
             <button className="primary" onClick={() => open('add')} disabled={busy}>
               <Plus size={18} />
               Add shop
@@ -212,6 +235,8 @@ function Panel({ api, initial, leave }: { api: Session; initial: Directory; leav
           />
         ) : page === 'Setup queue' ? (
           <SetupQueue {...{ data, showShop, update, busy }} />
+        ) : page === 'Database migrations' ? (
+          <DatabaseMigrations {...{ data, busy, update }} />
         ) : (
           <Releases {...{ data, showShop }} />
         )}
