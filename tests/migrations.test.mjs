@@ -247,7 +247,7 @@ test('only a matching fingerprint and interrupted push permit reconciling a chan
 })
 test('legacy adoption credentials stay confined to explicitly single-account provisioning', async (t) => {
   const info = { action: 'adopt', slug: 'north', owner: 'owner@example.test' }
-  const job = { ref: a, info, id: 'approved' }
+  const job = { ref: a, info, id: 'approved', shopId: rows[0].config.shopId }
   const versions = Object.keys(manifest)
     .slice(0, -1)
     .map((name) => name.slice(0, 14))
@@ -265,6 +265,8 @@ test('legacy adoption credentials stay confined to explicitly single-account pro
     if (query.includes('to_regclass')) return Response.json([{ present: true }])
     if (query.startsWith('select version'))
       return Response.json(versions.map((version) => ({ version })))
+    if (query.includes('from salon.installation'))
+      return Response.json([{ shop_id: job.shopId, project_ref: a, environment: cfg.stage }])
     if (query.includes('staff_accounts') && query.startsWith('select count'))
       return Response.json([{ matching: 1 }])
     return Response.json([
@@ -287,6 +289,7 @@ test('legacy adoption credentials stay confined to explicitly single-account pro
   }
   const legacy = providers(env, cfg, { onboarding: true, cliRun })
   await assert.rejects(legacy.schema({ ...job, id: 'another' }), /Unverified adoption/)
+  await assert.rejects(legacy.schema({ ...job, shopId: 'shop_south' }), /binding_mismatch/)
   await assert.rejects(legacy.schema(job), /stop after preview/)
   const scoped = providers({ ...env, SHOP_ONBOARDING_CREDENTIALS: JSON.stringify(mapping) }, cfg, {
     onboarding: true,
