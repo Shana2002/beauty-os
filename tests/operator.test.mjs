@@ -229,7 +229,7 @@ test('manual connection queues an existing project without exposing the key in s
 test('worker checks the selected publishable key and rejects a mismatch before setup', async (t) => {
   const ref = 'c'.repeat(20)
   const env = { SUPABASE_ACCESS_TOKEN: 'test', SUPABASE_ORG: 'test' }
-  const p = providers(env, { stage: 'staging' })
+  const p = providers(env, { stage: 'staging' }, { onboarding: true })
   const key = 'sb_publishable_fixture_selected'
   t.mock.method(globalThis, 'fetch', async (url) => {
     const result = url.endsWith('/api-keys?reveal=true')
@@ -302,7 +302,7 @@ test('fresh approval is bound to the owner and project and refuses a nonempty da
     STAGING_SMTP_PASSWORD: 'test',
     ADOPTION_APPROVALS: JSON.stringify({ [ref]: approved }),
   }
-  const p = providers(env, { stage: 'staging' })
+  const p = providers(env, { stage: 'staging' }, { onboarding: true })
   const job = { ref, info, id: approved.requestId }
   assert.ok(p.approvedFresh(job, true))
   assert.ok(!p.approvedFresh({ ...job, id: 'different' }, true))

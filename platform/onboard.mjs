@@ -4,7 +4,14 @@ import { directory, intent } from './directory.mjs'
 import { projectRef } from '../packages/shared/src/shop.ts'
 export function routing(shops, cfg) {
   return directory(
-    shops.map(({ config, host, status, code }) => ({ config, host, status, code })),
+    shops
+      .filter((row) => !['deleted', 'incomplete'].includes(row.status))
+      .map(({ config, host, status, code }) => ({
+        config,
+        host,
+        status: status === 'suspended' ? 'disabled' : status,
+        code,
+      })),
     cfg,
   )
 }
@@ -60,7 +67,17 @@ export async function provision(state, job, provider, cfg, save) {
         state.jobs.some((j) => j.id !== job.id && j.ref === job.ref)
       )
         throw Error('Duplicate reference')
-      await provider.ready(job)
+      const preserved = provider.approvedShopId?.(job)
+      if (preserved) {
+        if (
+          state.shops.some((row) => row.config.shopId === preserved) ||
+          state.jobs.some((j) => j !== job && j.shopId === preserved)
+        )
+          throw Error('Duplicate reference')
+        job.shopId = preserved
+      }
+      const verified = await provider.ready(job)
+      if (verified?.organizationSlug) job.organizationSlug = verified.organizationSlug
     })
     await step('schema', async () => {
       job.schema = await provider.schema(job)
@@ -101,6 +118,9 @@ export async function provision(state, job, provider, cfg, save) {
         status: 'active',
         schema: job.schema,
         fingerprint: job.fingerprint,
+        structure: job.structure,
+        region: info.region,
+        organizationSlug: job.organizationSlug,
         lastRelease: provider.commit,
         capabilities: ['checkout', 'receipts', 'invite-employee'],
         config: {

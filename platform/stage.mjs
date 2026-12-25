@@ -3,14 +3,28 @@ import { connect, signIn } from '../packages/shared/src/index.ts'
 import { requireValue } from './store.mjs'
 
 // Use only the two explicitly designated synthetic projects. Never run a sale in production.
-export async function stageTest(rows, env) {
+export function stageAccounts(rows, env) {
   const accounts = JSON.parse(requireValue(env, 'STAGING_ACCOUNTS'))
+  rows = rows.filter((row) => Object.hasOwn(accounts, row.config.projectRef))
   if (
     env.SHOP_ENV !== 'staging' ||
     rows.length !== 2 ||
     rows.some(({ config: s }) => s.environment !== 'staging' || !accounts[s.projectRef])
   )
     throw Error('Two synthetic staging targets required')
+  const [left, right] = rows.map((row) => accounts[row.config.projectRef])
+  if (
+    !left.email ||
+    left.email !== right.email ||
+    !left.password ||
+    !right.password ||
+    left.password === right.password
+  )
+    throw Error('Use matching synthetic email and distinct passwords')
+  return { rows, accounts }
+}
+export async function stageTest(targets, env) {
+  const { rows, accounts } = stageAccounts(targets, env)
   const clients = rows.map(({ config }) => connect(config))
   const key = randomUUID()
   try {
@@ -25,11 +39,6 @@ export async function stageTest(rows, env) {
       if (error) throw Error('Synthetic RPC failed')
       return data
     }
-    if (
-      accounts[rows[0].config.projectRef].email !== accounts[rows[1].config.projectRef].email ||
-      accounts[rows[0].config.projectRef].password === accounts[rows[1].config.projectRef].password
-    )
-      throw Error('Use matching synthetic email and distinct passwords')
     const before = await rpc(1, 'catalog_snapshot')
     for (const [i, { config }] of rows.entries()) {
       const catalog = await rpc(i, 'catalog_snapshot')

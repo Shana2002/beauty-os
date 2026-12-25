@@ -1,3 +1,4 @@
+import { fleet } from './fleet.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ownerReport, reportTotals, reportCsv, topics } from '../packages/shared/src/reports.ts'
@@ -178,6 +179,7 @@ try {
   assert.equal(inventory.allowed, 4)
   assert.equal(inventory.exposed, 0)
   assert.equal(inventory.private_receipts, true)
+  await fleet({dir,sql,port,password})
   const second = (...args) => sql('-d', 'neshe', ...args)
   assert.equal(second('-c', 'select count(*) from salon.employees').trim(), '0')
   second('-f', 'tests/access.sql')

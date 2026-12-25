@@ -23,6 +23,17 @@ with inventory as (
  union all select 'extension',extname,extversion from pg_extension
 )
 select md5(string_agg(concat_ws('|',kind,ident,detail),E'\n' order by kind,ident,detail)) fingerprint,
+ (select md5(string_agg(detail,E'\n' order by detail)) from (
+   select concat_ws('|',schemaname,tablename,indexname,indexdef) detail from pg_indexes
+   where schemaname in ('salon','public')
+   union all select concat_ws('|',n.nspname,c.relname,c.relforcerowsecurity,c.relowner::regrole,
+     a.attname,format_type(a.atttypid,a.atttypmod),a.attacl,a.attidentity,a.attgenerated)
+     from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid
+     where n.nspname in ('salon','public') and a.attnum>0 and not a.attisdropped
+   union all select concat_ws('|',nspname,nspacl) from pg_namespace where nspname in ('salon','public')
+   union all select concat_ws('|',tgrelid::regclass,tgname,tgenabled) from pg_trigger
+     where not tgisinternal and (tgrelid in (select oid from pg_class where relnamespace='salon'::regnamespace) or tgname='flash_link_invitation')
+ ) structure) structure,
  jsonb_agg(jsonb_build_array(kind,ident,md5(detail)) order by kind,ident) inventory,
  (select count(*) from pg_tables where schemaname='salon' and not rowsecurity) exposed,
  (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('issue_invoice','my_access','owner_report','invite_target') and has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute')) allowed,

@@ -1,3 +1,5 @@
+import { MigrationError } from './credentials.mjs'
+import { immutable } from './migrations.mjs'
 import { routing } from './onboard.mjs'
 
 export function affected(paths) {
@@ -6,7 +8,7 @@ export function affected(paths) {
   const web =
     all ||
     has(
-      /^(apps\/admin\/|api\/|vercel\.json|\.vercelignore|platform\/(directory|http|store|branding|onboard)\.mjs|scripts\/check-production)/,
+      /^(apps\/admin\/|api\/|vercel\.json|\.vercelignore|platform\/(directory|http|store|branding|onboard|queue)\.mjs|scripts\/check-production)/,
     )
   const mobile = all || has(/^apps\/staff\//)
   const native = has(
@@ -34,78 +36,216 @@ export function workflowRun(env) {
   if (/^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(repo) && /^\d+$/.test(id))
     return repo + '/actions/runs/' + id
 }
-export async function coordinate(state, provider, cfg, save, { commit, changes, canary, runPath }) {
-  const snapshot = routing(state.shops, cfg)
+function category(error) {
+  return error instanceof MigrationError ? error.message : 'operation_failed'
+}
+const timestamp = () => new Date().toISOString()
+function finish(record) {
+  record.completedAt = timestamp()
+  record.durationMs = Date.parse(record.completedAt) - Date.parse(record.startedAt)
+}
+export function batchSize(value) {
+  if (!/^[1-8]$/.test(String(value || '2'))) throw Error('Invalid migration batch size')
+  return Number(value || 2)
+}
+
+export async function coordinate(
+  state,
+  provider,
+  cfg,
+  save,
+  { commit, changes, canary, runPath, concurrency = '2', preview = false, databaseOnly = false },
+) {
+  const size = batchSize(concurrency)
+  const id = databaseOnly ? 'database-' + commit : commit
+  const prior = state.releases[id]
+  if (!preview && prior?.phase === 'complete') return prior
+  const report = preview
+    ? (state.preview = {
+        commit,
+        id: 'preview-' + commit,
+        preview: true,
+        changes,
+        targets: {},
+        mobile: {},
+      })
+    : (state.releases[id] ??= { id, commit, targets: {}, mobile: {}, changes, databaseOnly })
+  const now = timestamp()
+  Object.assign(report, {
+    runPath,
+    environment: cfg.stage,
+    target: provider.latest,
+    phase: 'running',
+    startedAt: report.startedAt ?? now,
+    attemptAt: now,
+    attempt: (report.attempt ?? 0) + 1,
+  })
+  for (const key of ['failedAt', 'error', 'completedAt', 'durationMs']) delete report[key]
+  changes = report.changes
   const active = state.shops.filter((row) => row.status === 'active')
   const first = active.find((row) => row.config.projectRef === canary)
-  if (!first || state.jobs.some((j) => j.step !== 'complete' && j.done.includes('access')))
-    throw Error('Check canary or incomplete setup')
   const targets = [first, ...active.filter((row) => row !== first)]
-  const prior = state.releases[commit]
-  if (prior?.phase === 'complete') return prior
-  if (
-    Object.values(state.releases).some(
-      (r) => r.commit !== commit && ['running', 'publishing'].includes(r.phase),
-    )
-  )
-    throw Error('Review interrupted release')
-  const plan = snapshot
-    .map((r) => r.config.shopId + '.' + r.config.projectRef + '.' + r.status)
-    .sort()
-  if (prior && JSON.stringify(prior.plan) !== JSON.stringify(plan)) throw Error('Targets changed')
-  const report = (state.releases[commit] ??= { commit, plan, targets: {}, mobile: {}, changes })
-  report.runPath = runPath
-  changes = report.changes
-  report.phase = 'running'
-  for (const row of state.shops) {
-    const id = row.config.projectRef
-    report.targets[id] ??= { host: row.host, schema: row.schema }
-    report.targets[id].status = row.status === 'active' ? 'skipped' : 'inactive'
+  const resultFor = (row) => report.targets[row.config.projectRef]
+  function mark(result, status) {
+    result.status = status
+    result.updatedAt = timestamp()
   }
-  await save()
+  function fail(result, error) {
+    result.error = category(error)
+    if (result.error.startsWith('credentials_')) result.credential = result.error.slice(12)
+    mark(result, result.error === 'recovery_required' ? 'recovery_required' : 'failed')
+    finish(result)
+  }
   try {
-    await provider.snapshot(snapshot)
-    // Validate the entire fleet before the first migration, including previously successful targets.
-    for (const row of targets) {
-      const result = report.targets[row.config.projectRef]
-      try {
-        result.pending = await provider.plan(row, result.started)
-        await save()
-      } catch {
-        result.status = 'failed'
-        throw Error('Preflight failed')
-      }
+    const refs = state.shops.map((row) => row.config.projectRef)
+    if (new Set(refs).size !== refs.length) throw new MigrationError('duplicate_database')
+    const snapshot = routing(state.shops, cfg)
+    const plan = snapshot
+      .map((r) => r.config.shopId + '.' + r.config.projectRef + '.' + r.status)
+      .sort()
+    if (report.plan && JSON.stringify(report.plan) !== JSON.stringify(plan))
+      throw new MigrationError('targets_changed')
+    report.plan = plan
+    for (const row of state.shops) {
+      const { shopId, projectRef, slug } = row.config
+      const old = resultFor(row)
+      const job = state.jobs.find((j) => j.shopId === shopId && j.ref === projectRef)
+      const result = (report.targets[projectRef] = {
+        shopId,
+        projectRef,
+        slug,
+        host: row.host,
+        region: row.region ?? job?.info.region,
+        schema: row.schema,
+        current: row.schema,
+        previous: old?.previous ?? row.schema,
+        target: provider.latest,
+        credential: 'unknown',
+        applied: old?.applied ?? [],
+        startedAt: now,
+        started: old?.started,
+        edge: old?.edge,
+      })
+      mark(result, row.status === 'active' ? 'pending' : 'inactive')
+      if (row.status !== 'active') finish(result)
     }
-    async function run(row) {
-      const result = report.targets[row.config.projectRef]
-      result.started = true
-      result.status = 'in-flight'
+    await save()
+    if (!first || state.jobs.some((j) => j.step !== 'complete' && j.done.includes('access')))
+      throw new MigrationError('canary_or_setup')
+    if (
+      !preview &&
+      Object.values(state.releases).some(
+        (r) =>
+          r !== report &&
+          (['running', 'publishing'].includes(r.phase) ||
+            (r.phase === 'failed' &&
+              (r.failedAt === 'publishing' ||
+                Object.values(r.targets).some((t) => t.started && t.status !== 'passed')))),
+      )
+    )
+      throw new MigrationError('interrupted_release')
+    if (provider.manifest) immutable(state.migrationManifest ?? {}, provider.manifest)
+    await provider.snapshot(snapshot)
+    // Do not short-circuit: operators need a result for every active credential.
+    for (const row of targets) {
+      const result = resultFor(row)
+      mark(result, 'validating')
       await save()
       try {
-        if (result.pending.length) await provider.migrate(row)
+        result.pending = await provider.plan(
+          { ...row, region: result.region },
+          result.started,
+          result,
+          preview,
+        )
+        mark(result, 'ready')
+        if (preview) finish(result)
+      } catch (error) {
+        fail(result, error)
+      }
+      await save()
+    }
+    if (targets.some((row) => resultFor(row).status !== 'ready'))
+      throw new MigrationError('preflight_failed')
+    if (preview) {
+      report.phase = 'previewed'
+      finish(report)
+      await save()
+      return report
+    }
+    provider.stageAccounts?.(targets)
+    if (provider.manifest) state.migrationManifest = provider.manifest
+    async function run(row) {
+      const result = resultFor(row)
+      try {
+        if (result.pending.length) {
+          result.started = true
+          mark(result, 'migrating')
+          await save()
+          await provider.migrate(row, result)
+        }
         if (changes.edge && !result.edge) {
           await provider.edge(row)
           result.edge = true
         }
-        const version = await provider.verify(row)
-        row.schema = version
-        result.schema = version
-        result.status = 'passed'
-      } catch {
-        result.status = 'failed'
+        mark(result, 'verifying')
+        await save()
+        const candidate = { ...row }
+        const version = await provider.verify(candidate)
+        if (provider.latest && version !== provider.latest)
+          throw new MigrationError('verification_failed')
+        if (
+          !result.started &&
+          result.observedFingerprint &&
+          (result.observedFingerprint !== candidate.fingerprint ||
+            result.observedStructure !== candidate.structure)
+        )
+          throw new MigrationError('schema_drift')
+        Object.assign(row, {
+          schema: version,
+          fingerprint: candidate.fingerprint,
+          structure: candidate.structure,
+          organizationSlug: result.organizationSlug ?? row.organizationSlug,
+          region: result.region,
+        })
+        result.schema = result.current = version
+        if (result.history) {
+          result.history.push(...result.pending)
+          result.applied = result.history.slice(result.history.indexOf(result.previous) + 1)
+        }
+        result.pending = []
+        result.started = false
+        mark(result, 'passed')
+        finish(result)
+      } catch (error) {
+        fail(result, error)
+        if (result.started && provider.history) {
+          try {
+            const history = await provider.history(result.projectRef)
+            result.history = history
+            result.current = history.at(-1)
+            result.applied = history.slice(history.indexOf(result.previous) + 1)
+            result.pending = Object.keys(provider.manifest)
+              .slice(history.length)
+              .map((name) => name.slice(0, 14))
+            if (result.current !== row.schema) mark(result, 'recovery_required')
+          } catch {
+            mark(result, 'recovery_required')
+          }
+        }
       } finally {
         await save()
       }
     }
     const batches = [[first]]
-    for (let i = 1; i < targets.length; i += 2) batches.push(targets.slice(i, i + 2))
+    for (let i = 1; i < targets.length; i += size) batches.push(targets.slice(i, i + size))
     for (const batch of batches) {
       const results = await Promise.allSettled(batch.map(run))
       if (
         results.some((r) => r.status === 'rejected') ||
-        batch.some((s) => report.targets[s.config.projectRef].status !== 'passed')
+        batch.some((row) => resultFor(row).status !== 'passed')
       )
-        throw Error('Migration gate')
+        throw new MigrationError('migration_failed')
     }
     report.phase = 'publishing'
     await save()
@@ -169,10 +309,20 @@ export async function coordinate(state, provider, cfg, save, { commit, changes, 
       result.mobile = Object.keys(report.mobile).length ? report.mobile : 'unchanged'
     }
     report.phase = 'complete'
-    state.lastRelease = commit
+    finish(report)
+    state.lastDatabaseRelease = commit
+    if (!databaseOnly) state.lastRelease = commit
     await save()
     return report
-  } catch {
+  } catch (error) {
+    report.error = category(error)
+    for (const target of Object.values(report.targets)) {
+      if (['ready', 'pending', 'validating'].includes(target.status)) {
+        mark(target, report.error === 'migration_failed' ? 'skipped' : 'blocked')
+        finish(target)
+      }
+    }
+    finish(report)
     report.failedAt = report.phase
     report.phase = 'failed'
     await save()
