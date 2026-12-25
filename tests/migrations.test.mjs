@@ -193,6 +193,43 @@ test('wrong ref, region and installation, missing or unknown history fail before
   response = () => (reads++ ? [{ version: '00000000000000' }] : [{ present: true }])
   await assert.rejects(p.history(a), /history_drift/)
 })
+test('only a matching fingerprint and interrupted push permit reconciling a changed catalog', async (t) => {
+  const env = { SHOP_MIGRATION_CREDENTIALS: JSON.stringify(mapping) }
+  const current = { ...rows[0], schema: latest }
+  const p = providers(env, cfg, {
+    cliRun: async (_, __, args) => assert.ok(args.includes('--dry-run')),
+  })
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith(a))
+      return Response.json({ ref: a, organization_slug: 'first', region: 'ap-south-1' })
+    if (url.includes('/health'))
+      return Response.json(Array(5).fill({ healthy: true, status: 'ACTIVE_HEALTHY' }))
+    if (!url.endsWith('/database/query/read-only'))
+      return Response.json({}, { status: url.endsWith('/settings') ? 200 : 401 })
+    const { query } = JSON.parse(options.body)
+    if (query.includes('salon.installation'))
+      return Response.json([{ shop_id: 'shop_north', project_ref: a, environment: 'staging' }])
+    if (query.includes('to_regclass')) return Response.json([{ present: true }])
+    if (query.startsWith('select version'))
+      return Response.json(Object.keys(manifest).map((file) => ({ version: file.slice(0, 14) })))
+    return Response.json([
+      {
+        exposed: 0,
+        allowed: 4,
+        policies: 2,
+        private_receipts: true,
+        fingerprint: 'new',
+        structure: 'index',
+      },
+    ])
+  })
+  await assert.rejects(p.plan(current, true), /recovery_required/)
+  env.RECOVERY_APPROVALS = JSON.stringify({ [a]: 'different' })
+  await assert.rejects(p.plan(current, true), /recovery_required/)
+  env.RECOVERY_APPROVALS = JSON.stringify({ [a]: 'new' })
+  await assert.rejects(p.plan(current, false), /schema_drift/)
+  assert.deepEqual(await p.plan(current, true), [])
+})
 test('only reads retry transient failures and writes never replay automatically', async (t) => {
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () =>
@@ -285,10 +322,16 @@ test('offline SQL policy rejects destructive syntax and changed historical bytes
     await risk('alter table salon.customers add column points integer default 0;'),
     false,
   )
-  assert.equal(await risk('create table salon.new_table(id integer);'), true)
+  assert.equal(
+    await risk(
+      'create table salon.new_table(id integer); alter table salon.new_table enable row level security;',
+    ),
+    true,
+  )
   for (const sql of [
     'drop /*review*/ table salon.customers',
     'alter table salon.customers drop column name',
+    'create table public.no_rls(id integer)',
     'truncate salon.customers',
     'update salon.customers set name=null',
     'do $$begin end$$',
@@ -361,6 +404,9 @@ test('only trusted opt-in pushes release, SQL avoids app builds and production a
   const manual = { ...env, GITHUB_EVENT_NAME: 'workflow_dispatch', STAGE: 'production' }
   assert.equal(releaseTasks({ ...manual, MODE: 'preview' }, []).production, 'preview')
   assert.equal(releaseTasks({ ...manual, MODE: 'retry' }, []).stage, 'attest')
+  for (const mode of ['database', 'preview'])
+    assert.equal(releaseTasks({ ...manual, MODE: mode }, []).build, false)
+  assert.equal(releaseTasks({ ...manual, MODE: 'release' }, []).build, true)
   const ci = readFileSync('.github/workflows/ci.yaml', 'utf8')
   assert.match(ci, /needs.stage.result == 'success'/)
   assert.doesNotMatch(ci, /secrets: inherit/)

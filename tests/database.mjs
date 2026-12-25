@@ -179,7 +179,7 @@ try {
   assert.equal(inventory.allowed, 4)
   assert.equal(inventory.exposed, 0)
   assert.equal(inventory.private_receipts, true)
-  await fleet({dir,sql,port,password})
+  await fleet({ dir, sql, port, password })
   const second = (...args) => sql('-d', 'neshe', ...args)
   assert.equal(second('-c', 'select count(*) from salon.employees').trim(), '0')
   second('-f', 'tests/access.sql')

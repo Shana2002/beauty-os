@@ -574,6 +574,8 @@ export function providers(env, cfg, { onboarding = false, resolver, cliRun = iso
       await verifyBinding(ref, s.shopId)
       const applied = await history(ref)
       const pending = checkHistory(versions, applied)
+      if (!applied.includes('20261224075929') || !row.schema || !row.fingerprint)
+        throw new MigrationError('history_drift')
       result.history = applied
       result.current = applied.at(-1)
       result.pending = pending

@@ -69,12 +69,20 @@ export async function risk(sql) {
     throw new MigrationError('invalid_sql')
   }
   if (!parsed.stmts.length) throw new MigrationError('invalid_sql')
+  const tables = new Set()
+  const key = (relation) => JSON.stringify([relation.schemaname, relation.relname])
   let review = false
   for (const { stmt } of parsed.stmts) {
     const { AlterTableStmt: alter, IndexStmt: index, TransactionStmt: tx } = stmt
     if (tx && ['TRANS_STMT_BEGIN', 'TRANS_STMT_COMMIT'].includes(tx.kind)) continue
+    if (stmt.CreateStmt) {
+      const table = stmt.CreateStmt.relation
+      if (!['salon', 'public'].includes(table.schemaname)) throw new MigrationError('unsafe_sql')
+      tables.add(key(table))
+    }
     if (alter) {
       for (const { AlterTableCmd: c } of alter.cmds) {
+        if (c.subtype === 'AT_EnableRowSecurity') tables.delete(key(alter.relation))
         if (
           ![
             'AT_AddColumn',
@@ -125,6 +133,7 @@ export async function risk(sql) {
       throw new MigrationError('unsafe_sql')
     review = true
   }
+  if (tables.size) throw new MigrationError('rls_required')
   return review
 }
 export async function reviewedVersions(pending) {

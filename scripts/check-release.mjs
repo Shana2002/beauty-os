@@ -25,6 +25,11 @@ export function releaseTasks(env, paths) {
   const prod = push || env.STAGE === 'production'
   const full = env.BEAUTYOS_RELEASES
   const database = env.BEAUTYOS_DATABASE_RELEASES
+  if (
+    ['database', 'preview'].includes(mode) ||
+    (mode === 'retry' && full !== 'enabled' && (prod || full !== 'staging'))
+  )
+    output.build = false
   if (mode === 'preview') {
     output[prod ? 'production' : 'stage'] = 'preview'
     return output
