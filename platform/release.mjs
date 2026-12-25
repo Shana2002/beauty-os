@@ -49,6 +49,48 @@ export function batchSize(value) {
   return Number(value || 2)
 }
 
+// Block competing revisions before creating a report or moving either release cursor.
+export function assertReleaseAvailable(state, id) {
+  for (const [other, release] of Object.entries(state.releases)) {
+    if (other === id) continue
+    if (
+      ['running', 'publishing'].includes(release.phase) ||
+      (release.phase === 'failed' &&
+        (release.publicationStarted ||
+          release.failedAt === 'publishing' ||
+          Object.values(release.targets ?? {}).some(
+            (target) => target.started && target.status !== 'passed',
+          )))
+    )
+      throw new MigrationError('interrupted_release')
+  }
+}
+
+// GitHub summaries can be public. Keep all project and deployment details in the operator registry.
+export function workflowSummary(report) {
+  if (!report) return { blocked: true }
+  const counts = {}
+  for (const { status } of Object.values(report.targets)) {
+    const key = [
+      'passed',
+      'ready',
+      'failed',
+      'blocked',
+      'skipped',
+      'inactive',
+      'recovery_required',
+    ].includes(status)
+      ? status
+      : 'unfinished'
+    counts[key] = (counts[key] ?? 0) + 1
+  }
+  return {
+    phase: ['failed', 'complete', 'previewed'].includes(report.phase) ? report.phase : 'unfinished',
+    target: /^\d{14}$/.test(report.target) ? report.target : undefined,
+    counts,
+  }
+}
+
 export async function coordinate(
   state,
   provider,
@@ -59,7 +101,18 @@ export async function coordinate(
   const size = batchSize(concurrency)
   const id = databaseOnly ? 'database-' + commit : commit
   const prior = state.releases[id]
-  if (!preview && prior?.phase === 'complete') return prior
+  if (!preview) {
+    assertReleaseAvailable(state, id)
+    if (prior?.phase === 'complete') return prior
+    if (
+      (prior?.environment && prior.environment !== cfg.stage) ||
+      (prior?.canary && prior.canary !== canary)
+    )
+      throw new MigrationError('release_binding_changed')
+    const scope = prior?.changes ?? changes
+    if (databaseOnly && (scope.web || scope.mobile || scope.edge))
+      throw new MigrationError('invalid_database_scope')
+  }
   const report = preview
     ? (state.preview = {
         commit,
@@ -72,6 +125,8 @@ export async function coordinate(
     : (state.releases[id] ??= { id, commit, targets: {}, mobile: {}, changes, databaseOnly })
   const now = timestamp()
   Object.assign(report, {
+    id: preview ? 'preview-' + commit : id,
+    publicationStarted: report.publicationStarted || report.failedAt === 'publishing',
     runPath,
     environment: cfg.stage,
     target: provider.latest,
@@ -132,18 +187,6 @@ export async function coordinate(
     await save()
     if (!first || state.jobs.some((j) => j.step !== 'complete' && j.done.includes('access')))
       throw new MigrationError('canary_or_setup')
-    if (
-      !preview &&
-      Object.values(state.releases).some(
-        (r) =>
-          r !== report &&
-          (['running', 'publishing'].includes(r.phase) ||
-            (r.phase === 'failed' &&
-              (r.failedAt === 'publishing' ||
-                Object.values(r.targets).some((t) => t.started && t.status !== 'passed')))),
-      )
-    )
-      throw new MigrationError('interrupted_release')
     if (provider.manifest) immutable(state.migrationManifest ?? {}, provider.manifest)
     await provider.snapshot(snapshot)
     // Do not short-circuit: operators need a result for every active credential.
@@ -174,6 +217,7 @@ export async function coordinate(
       return report
     }
     provider.stageAccounts?.(targets)
+    report.canary = canary
     if (provider.manifest) state.migrationManifest = provider.manifest
     async function run(row) {
       const result = resultFor(row)
@@ -195,7 +239,7 @@ export async function coordinate(
         if (provider.latest && version !== provider.latest)
           throw new MigrationError('verification_failed')
         if (
-          !result.started &&
+          !result.pending.length &&
           result.observedFingerprint &&
           (result.observedFingerprint !== candidate.fingerprint ||
             result.observedStructure !== candidate.structure)
@@ -248,6 +292,7 @@ export async function coordinate(
         throw new MigrationError('migration_failed')
     }
     report.phase = 'publishing'
+    report.publicationStarted = true
     await save()
     if (provider.stageTest && !report.staged) {
       await provider.stageTest(targets)
@@ -303,7 +348,7 @@ export async function coordinate(
       }
     }
     for (const row of targets) {
-      row.lastRelease = commit
+      if (!databaseOnly) row.lastRelease = commit
       const result = report.targets[row.config.projectRef]
       result.web = report.web?.url ?? 'unchanged'
       result.mobile = Object.keys(report.mobile).length ? report.mobile : 'unchanged'

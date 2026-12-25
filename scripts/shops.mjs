@@ -4,7 +4,13 @@ import { intent, fixtures, settings, plan } from '../platform/directory.mjs'
 import { empty, reserve, status, store } from '../platform/store.mjs'
 import { provision, routing } from '../platform/onboard.mjs'
 import { processBrands, publishBrand, requestBrand } from '../platform/branding.mjs'
-import { coordinate, affected, workflowRun } from '../platform/release.mjs'
+import {
+  coordinate,
+  affected,
+  workflowRun,
+  workflowSummary,
+  assertReleaseAvailable,
+} from '../platform/release.mjs'
 import { providers, command, latest, versions } from '../platform/providers.mjs'
 import { delivery } from '../platform/delivery.mjs'
 import { changedFiles } from './check-release.mjs'
@@ -152,6 +158,7 @@ async function main() {
       return
     }
     if (action === 'worker') {
+      assertReleaseAvailable(state)
       if (
         ((state.lastDatabaseRelease ?? state.lastRelease) &&
           (state.lastDatabaseRelease ?? state.lastRelease) !== commit) ||
@@ -192,6 +199,8 @@ async function main() {
       !(databaseOnly && enabled(env.BEAUTYOS_DATABASE_RELEASES))
     )
       throw Error('Not enabled')
+    const id = databaseOnly ? 'database-' + commit : commit
+    if (!preview) assertReleaseAvailable(state, id)
     const base = state.lastRelease
     const dbBase = state.lastDatabaseRelease ?? base
     if (!preview && dbBase) changedFiles(dbBase, commit)
@@ -209,7 +218,6 @@ async function main() {
       state.lastDatabaseRelease = commit
       return out({ publish: 'skipped' })
     }
-    const id = databaseOnly ? 'database-' + commit : commit
     const providersForRelease = { ...p, ...delivery(env, cfg) }
     if (cfg.stage === 'staging') {
       providersForRelease.stageAccounts = (rows) => stageAccounts(rows, env)
@@ -234,7 +242,7 @@ async function main() {
             cfg.stage +
             '\n\n    ' +
             JSON.stringify(
-              (preview ? state.preview : state.releases[id]) ?? { blocked: true },
+              workflowSummary(preview ? state.preview : state.releases[id]),
               null,
               2,
             ).replaceAll('\n', '\n    ') +

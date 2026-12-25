@@ -8,6 +8,7 @@ export function stageAccounts(rows, env) {
   rows = rows.filter((row) => Object.hasOwn(accounts, row.config.projectRef))
   if (
     env.SHOP_ENV !== 'staging' ||
+    Object.keys(accounts).length !== 2 ||
     rows.length !== 2 ||
     rows.some(({ config: s }) => s.environment !== 'staging' || !accounts[s.projectRef])
   )

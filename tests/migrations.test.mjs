@@ -10,7 +10,8 @@ import { risk, immutable, manifest, verifyBackup, latest } from '../platform/mig
 import { approval } from '../scripts/approve-backup.mjs'
 import { releaseTasks } from '../scripts/check-release.mjs'
 import { claim, enqueue, dispatch } from '../platform/queue.mjs'
-import { batchSize, coordinate } from '../platform/release.mjs'
+import { stageAccounts } from '../platform/stage.mjs'
+import { batchSize, coordinate, workflowSummary } from '../platform/release.mjs'
 import { fixtures } from '../platform/directory.mjs'
 import { empty, status, store } from '../platform/store.mjs'
 import { service } from '../platform/http.mjs'
@@ -229,7 +230,80 @@ test('only a matching fingerprint and interrupted push permit reconciling a chan
   env.RECOVERY_APPROVALS = JSON.stringify({ [a]: 'new' })
   await assert.rejects(p.plan(current, false), /schema_drift/)
   assert.deepEqual(await p.plan(current, true), [])
+  current.structure = 'old-index'
+  await assert.rejects(p.plan(current, true), /recovery_required/)
+  env.GITHUB_SHA = commit
+  const approval = { environment: cfg.stage, commit, fingerprint: 'new', structure: 'index' }
+  for (const mismatch of [
+    { environment: 'production' },
+    { commit: 'other' },
+    { structure: 'other' },
+  ]) {
+    env.RECOVERY_APPROVALS = JSON.stringify({ [a]: { ...approval, ...mismatch } })
+    await assert.rejects(p.plan(current, true), /recovery_required/)
+  }
+  env.RECOVERY_APPROVALS = JSON.stringify({ [a]: approval })
+  assert.deepEqual(await p.plan(current, true), [])
 })
+test('legacy adoption credentials stay confined to explicitly single-account provisioning', async (t) => {
+  const info = { action: 'adopt', slug: 'north', owner: 'owner@example.test' }
+  const job = { ref: a, info, id: 'approved' }
+  const versions = Object.keys(manifest)
+    .slice(0, -1)
+    .map((name) => name.slice(0, 14))
+  const env = {
+    SUPABASE_ORG: 'first',
+    SUPABASE_ACCESS_TOKEN: 'legacy-account',
+    SHOP_DATABASE_PASSWORDS: JSON.stringify({ north: 'only-this-legacy-shop' }),
+    ADOPTION_APPROVALS: JSON.stringify({
+      [a]: { slug: 'north', versions, fingerprint: 'approved', target: latest, requestId: job.id },
+    }),
+  }
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.endsWith('/database/query/read-only'))
+    const { query } = JSON.parse(options.body)
+    if (query.includes('to_regclass')) return Response.json([{ present: true }])
+    if (query.startsWith('select version'))
+      return Response.json(versions.map((version) => ({ version })))
+    if (query.includes('staff_accounts') && query.startsWith('select count'))
+      return Response.json([{ matching: 1 }])
+    return Response.json([
+      {
+        exposed: 0,
+        allowed: 4,
+        policies: 2,
+        private_receipts: true,
+        fingerprint: 'approved',
+        structure: 'first',
+      },
+    ])
+  })
+  const attempts = []
+  const cliRun = async (ref, credential, args) => {
+    assert.equal(ref, a)
+    assert.ok(args.includes('--dry-run'))
+    attempts.push(credential)
+    throw Error('stop after preview')
+  }
+  const legacy = providers(env, cfg, { onboarding: true, cliRun })
+  await assert.rejects(legacy.schema({ ...job, id: 'another' }), /Unverified adoption/)
+  await assert.rejects(legacy.schema(job), /stop after preview/)
+  const scoped = providers({ ...env, SHOP_ONBOARDING_CREDENTIALS: JSON.stringify(mapping) }, cfg, {
+    onboarding: true,
+    cliRun,
+  })
+  await assert.rejects(scoped.schema(job), /stop after preview/)
+  assert.deepEqual(attempts, [
+    {
+      organizationSlug: 'first',
+      accessToken: 'legacy-account',
+      databasePassword: 'only-this-legacy-shop',
+    },
+    mapping[a],
+  ])
+  await assert.rejects(providers(env, cfg, { cliRun }).history(a), /credentials_missing/)
+})
+
 test('only reads retry transient failures and writes never replay automatically', async (t) => {
   let calls = 0
   t.mock.method(globalThis, 'fetch', async () =>
@@ -284,7 +358,15 @@ test('ambiguous commit reconciles against observed history and requires approval
   assert.equal(release.targets[b].current, '3')
   assert.equal(state.shops[0].schema, '1')
   release.phase = 'running'
-  await assert.rejects(run({ commit: 'different' }))
+  await assert.rejects(run({ commit: 'different' }), /interrupted_release/)
+  await assert.rejects(run({ canary: a }), /release_binding_changed/)
+  await assert.rejects(
+    coordinate(state, p, { ...cfg, stage: 'production' }, save, options),
+    /release_binding_changed/,
+  )
+  assert.deepEqual(Object.keys(state.releases), [commit])
+  const request = enqueue(state, { migration: 'resume', releaseId: commit })
+  assert.equal(claim(state, 'retry', commit, request.id), release)
   let approved = false
   p.plan = async (_, interrupted, target) => {
     assert.ok(interrupted)
@@ -317,6 +399,69 @@ test('preview and disabled targets never mutate, the next release discovers addi
   await assert.rejects(run({ commit: 'next' }))
   assert.equal(state.releases.next.error, 'duplicate_database')
 })
+test('database-only runs preserve application state and public summaries omit shop metadata', async () => {
+  const { run, state, publications } = fixture()
+  state.lastRelease = state.shops[0].lastRelease = 'previous'
+  await assert.rejects(run({ databaseOnly: true }), /invalid_database_scope/)
+  const report = await run({ databaseOnly: true, changes: { database: true } })
+  assert.equal(state.lastRelease, 'previous')
+  assert.equal(state.shops[0].lastRelease, 'previous')
+  assert.equal(state.lastDatabaseRelease, commit)
+  assert.deepEqual(publications, [])
+  report.targets[a].error = 'private diagnostic'
+  report.web = { url: 'private deployment' }
+  report.target = latest
+  assert.deepEqual(workflowSummary(report), {
+    phase: 'complete',
+    target: latest,
+    counts: { passed: 4 },
+  })
+})
+
+test('repeated failures during publication keep the original release recoverable', async () => {
+  const { run, p, state } = fixture()
+  p.deploy = async () => {
+    throw Error('publication')
+  }
+  await assert.rejects(run())
+  p.plan = async () => {
+    throw Error('preflight')
+  }
+  await assert.rejects(run())
+  await assert.rejects(run({ commit: 'new' }), /interrupted_release/)
+  assert.deepEqual(Object.keys(state.releases), [commit])
+})
+
+test('interrupted targets with no remaining files must still match the approved catalog', async () => {
+  const { run, p, state } = fixture()
+  p.migrate = async () => {
+    throw Error('timeout')
+  }
+  await assert.rejects(run())
+  p.plan = async (_, __, result) => {
+    result.observedFingerprint = 'approved'
+    result.observedStructure = 'approved'
+    return []
+  }
+  await assert.rejects(run())
+  assert.equal(state.releases[commit].targets[b].error, 'schema_drift')
+  assert.equal(state.shops[1].schema, '1')
+})
+
+test('only the two explicitly configured synthetic accounts may run the staging smoke test', () => {
+  const email = 'synthetic@example.test'
+  const accounts = { [a]: { email, password: 'first' }, [b]: { email, password: 'second' } }
+  const env = { SHOP_ENV: 'staging', STAGING_ACCOUNTS: JSON.stringify(accounts) }
+  assert.equal(stageAccounts(rows, env).rows.length, 2)
+  assert.throws(() => stageAccounts(rows, { ...env, SHOP_ENV: 'production' }))
+  assert.throws(() =>
+    stageAccounts(rows.slice(0, 2), {
+      ...env,
+      STAGING_ACCOUNTS: JSON.stringify({ ...accounts, [c]: accounts[a] }),
+    }),
+  )
+})
+
 test('offline SQL policy rejects destructive syntax and changed historical bytes', async () => {
   assert.equal(
     await risk('alter table salon.customers add column points integer default 0;'),
@@ -329,6 +474,7 @@ test('offline SQL policy rejects destructive syntax and changed historical bytes
     true,
   )
   for (const sql of [
+    'begin; create table public.no_rls(id integer); commit; alter table public.no_rls enable row level security;',
     'drop /*review*/ table salon.customers',
     'alter table salon.customers drop column name',
     'create table public.no_rls(id integer)',
@@ -340,6 +486,18 @@ test('offline SQL policy rejects destructive syntax and changed historical bytes
     'not sql',
   ])
     await assert.rejects(risk(sql))
+  for (const sql of [
+    'alter table salon.customers add column points integer not null',
+    'alter table salon.customers add column points integer not null default null',
+    'alter table salon.customers add column if not exists points integer',
+    'alter table if exists salon.customers add column points integer',
+    'create index if not exists names on salon.customers(name)',
+  ])
+    assert.equal(await risk(sql), true, sql)
+  assert.equal(
+    await risk('alter table salon.customers add column points integer not null default 0'),
+    false,
+  )
   assert.throws(() => immutable({ ...manifest, [Object.keys(manifest)[0]]: 'changed' }))
 })
 test('only a recent signed, restore-tested backup for this project, revision and schema is accepted', async () => {

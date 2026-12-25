@@ -34,6 +34,14 @@ if (new Set(versions).size !== versions.length) throw Error('Duplicate migration
 
 // Only a small grammar of additive statements qualifies for unattended deployment.
 function simpleColumn(column) {
+  const constraints = (column?.constraints ?? []).map((item) => item.Constraint)
+  if (
+    constraints.some((c) => c.contype === 'CONSTR_NOTNULL') &&
+    !constraints.some(
+      (c) => c.contype === 'CONSTR_DEFAULT' && c.raw_expr?.A_Const && !c.raw_expr.A_Const.isnull,
+    )
+  )
+    return false
   const names = column?.typeName?.names?.map((n) => n.String.sval) ?? []
   return (
     (names.length === 1 || (names.length === 2 && names[0] === 'pg_catalog')) &&
@@ -53,8 +61,8 @@ function simpleColumn(column) {
     !column.typeName.typmods &&
     !column.collClause &&
     !column.typeName.arrayBounds &&
-    (column.constraints ?? []).every(
-      ({ Constraint: c }) =>
+    constraints.every(
+      (c) =>
         c.contype === 'CONSTR_NULL' ||
         c.contype === 'CONSTR_NOTNULL' ||
         (c.contype === 'CONSTR_DEFAULT' && c.raw_expr?.A_Const),
@@ -74,7 +82,10 @@ export async function risk(sql) {
   let review = false
   for (const { stmt } of parsed.stmts) {
     const { AlterTableStmt: alter, IndexStmt: index, TransactionStmt: tx } = stmt
-    if (tx && ['TRANS_STMT_BEGIN', 'TRANS_STMT_COMMIT'].includes(tx.kind)) continue
+    if (tx && ['TRANS_STMT_BEGIN', 'TRANS_STMT_COMMIT'].includes(tx.kind)) {
+      if (tables.size) throw new MigrationError('rls_required')
+      continue
+    }
     if (stmt.CreateStmt) {
       const table = stmt.CreateStmt.relation
       if (!['salon', 'public'].includes(table.schemaname)) throw new MigrationError('unsafe_sql')
@@ -97,6 +108,8 @@ export async function risk(sql) {
           throw new MigrationError('unsafe_sql')
         if (
           alter.relation.schemaname !== 'salon' ||
+          alter.missing_ok ||
+          c.missing_ok ||
           c.subtype !== 'AT_AddColumn' ||
           !simpleColumn(c.def.ColumnDef)
         )
@@ -107,6 +120,7 @@ export async function risk(sql) {
     if (
       index &&
       index.relation.schemaname === 'salon' &&
+      !index.if_not_exists &&
       !index.unique &&
       !index.whereClause &&
       index.accessMethod === 'btree' &&

@@ -99,8 +99,8 @@ export function providers(env, cfg, { onboarding = false, resolver, cliRun = iso
   })
   // Only the provisioning worker may explicitly use the original single-account adapter.
   const created = new Set()
-  const auth = (ref) =>
-    onboarding && (created.has(ref) || (!map && !resolver)) ? legacy() : source.resolve(ref)
+  const singleAccount = (ref) => onboarding && (created.has(ref) || (!map && !resolver))
+  const auth = (ref) => (singleAccount(ref) ? legacy() : source.resolve(ref))
   const management = (path, method, data) => {
     if (!onboarding) throw new MigrationError('provisioning_only')
     return request('https://api.supabase.com/v1/' + path, legacy().accessToken, method, data)
@@ -149,14 +149,25 @@ export function providers(env, cfg, { onboarding = false, resolver, cliRun = iso
     if (!report.fingerprint || !report.structure) throw new MigrationError('inventory_failed')
     return report
   }
+  function onboardingPassword(slug, required) {
+    const passwords = JSON.parse(env.SHOP_DATABASE_PASSWORDS || '{}')
+    if (!required && !Object.hasOwn(passwords, slug)) return
+    const pass = passwords[slug]
+    if (typeof pass !== 'string' || pass.length < 16 || /[\0\r\n]/.test(pass))
+      throw Error('Missing database password')
+    return pass
+  }
   const credentials = ({ slug, action }) => {
     if (action === 'create' || action === 'fresh') invitationSmtp(env, cfg.stage, { slug, action })
     if (action !== 'create') return
-    const pass = JSON.parse(get('SHOP_DATABASE_PASSWORDS'))[slug]
-    if (typeof pass !== 'string' || pass.length < 16) throw Error('Missing database password')
-    return pass
+    return onboardingPassword(slug, true)
   }
-  const cli = (ref, info, args) => cliRun(ref, auth(ref), args)
+  const cli = (ref, info, args) => {
+    const credential = auth(ref)
+    if (args[0] === 'db' && singleAccount(ref))
+      credential.databasePassword = onboardingPassword(info.slug, info.action === 'create')
+    return cliRun(ref, credential, args)
+  }
   async function push(ref, info, dry) {
     await cli(ref, info, ['db', 'push', '--skip-vault', ...(dry ? ['--dry-run'] : [])])
   }
@@ -381,6 +392,7 @@ export function providers(env, cfg, { onboarding = false, resolver, cliRun = iso
         if (
           !review ||
           review.mode === 'fresh' ||
+          (review.requestId !== undefined && review.requestId !== job.id) ||
           review.slug !== info.slug ||
           !applied.length ||
           (review.environment && review.environment !== cfg.stage) ||
@@ -588,12 +600,18 @@ export function providers(env, cfg, { onboarding = false, resolver, cliRun = iso
         (row.structure && row.structure !== inventory.structure)
       if (changed) {
         const approved = JSON.parse(env.RECOVERY_APPROVALS || '{}')[ref]
-        if (
-          !interrupted ||
-          !approved ||
-          approved !== inventory.fingerprint ||
-          !applied.includes(row.schema)
-        )
+        // Older installations only recorded a fingerprint. A changed structural
+        // digest needs independent review bound to this revision and environment.
+        const matches =
+          typeof approved === 'string'
+            ? approved === inventory.fingerprint &&
+              (!row.structure || row.structure === inventory.structure)
+            : approved?.environment === cfg.stage &&
+              /^[0-9a-f]{40}$/.test(env.GITHUB_SHA) &&
+              approved.commit === env.GITHUB_SHA &&
+              approved.fingerprint === inventory.fingerprint &&
+              approved.structure === inventory.structure
+        if (!interrupted || !matches || !applied.includes(row.schema))
           throw new MigrationError(interrupted ? 'recovery_required' : 'schema_drift')
       }
       await healthy(ref)
